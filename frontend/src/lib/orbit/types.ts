@@ -17,6 +17,8 @@ export type OrbitTrack = {
   description?: string | null;
   /** Direct URL of the audio file. The browser streams it; nothing downloads. */
   audioUrl: string;
+  /** Small copy for downloading and offline listening, when the skin offers one. */
+  downloadUrl?: string | null;
   /** Artwork shown as the cover disc. Falls back to a headphones mark. */
   artworkUrl?: string | null;
   /** Length in seconds, when known. */
@@ -37,6 +39,8 @@ export type OrbitQueue = {
   subtitle?: string | null;
   /** Queue artwork — the book cover, the album art, the show art. */
   artworkUrl?: string | null;
+  /** Whole-queue download (one zip of the small copies), when the skin offers one. */
+  downloadAllUrl?: string | null;
   tracks: OrbitTrack[];
 };
 

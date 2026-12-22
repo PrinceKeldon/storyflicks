@@ -23,6 +23,8 @@ export type AudiobookChapter = {
   position: number;
   duration_seconds: number;
   audio_url: string | null;
+  /** 48 kbps copy for downloading and offline listening. */
+  download_url?: string | null;
 };
 
 export type Audiobook = {
@@ -35,6 +37,8 @@ export type Audiobook = {
   total_duration_seconds: number;
   ai_disclosure?: "human-made" | "ai-assisted" | "ai-generated" | null;
   cover_url?: string | null;
+  /** Whole-book zip of the 48 kbps copies, for downloading and offline listening. */
+  download_all_url?: string | null;
 };
 
 export type AudiobookResponse = {
@@ -71,6 +75,7 @@ export function audiobookToOrbitQueue(response: AudiobookResponse): OrbitQueue {
       title: chapter.title,
       subtitle: audiobook.narrator ?? null,
       audioUrl: chapter.audio_url as string,
+      downloadUrl: chapter.download_url ?? null,
       artworkUrl: audiobook.cover_url ?? null,
       durationSeconds: chapter.duration_seconds,
       kind: "audiobook",
@@ -82,6 +87,7 @@ export function audiobookToOrbitQueue(response: AudiobookResponse): OrbitQueue {
     title: audiobook.title,
     subtitle: audiobook.narrator ?? null,
     artworkUrl: audiobook.cover_url ?? null,
+    downloadAllUrl: audiobook.download_all_url ?? null,
     tracks,
   };
 }

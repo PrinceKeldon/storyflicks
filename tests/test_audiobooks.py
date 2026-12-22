@@ -7,7 +7,11 @@ from fastapi import HTTPException
 from app.api.routes import audiobooks, stories
 from app.core.config import settings
 from app.core.security import AuthenticatedUser
-from app.services.storage import public_audiobook_url
+from app.services.storage import (
+    public_audiobook_download_all_url,
+    public_audiobook_offline_url,
+    public_audiobook_url,
+)
 
 ORBIT_URL = "https://fmqexveebybpdohmqanx.supabase.co"
 
@@ -80,6 +84,16 @@ class AudiobookEndpointTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(
             result["chapters"][0]["audio_url"].startswith(ORBIT_URL)
+        )
+        self.assertTrue(
+            result["chapters"][0]["download_url"].endswith(
+                "/storage/v1/object/public/audiobook-audio/crossing-ubuntu/offline/01_Chapter.mp3"
+            )
+        )
+        self.assertTrue(
+            result["audiobook"]["download_all_url"].endswith(
+                "/storage/v1/object/public/audiobook-audio/crossing-ubuntu/offline/crossing-ubuntu-offline.zip"
+            )
         )
         self.assertEqual(result["story"]["slug"], "crossing-ubuntu")
 
@@ -227,6 +241,31 @@ class AudiobookStorageTests(unittest.TestCase):
     def test_missing_path_is_none(self):
         with patch.object(settings, "orbit_supabase_url", ORBIT_URL):
             self.assertIsNone(public_audiobook_url(None))
+
+    def test_offline_url_lives_in_the_offline_folder_next_to_the_streaming_file(self):
+        with patch.object(settings, "orbit_supabase_url", ORBIT_URL):
+            url = public_audiobook_offline_url("crossing-ubuntu/01_Chapter.mp3")
+        assert url is not None
+        self.assertTrue(url.startswith(ORBIT_URL))
+        self.assertIn("/audiobook-audio/crossing-ubuntu/offline/01_Chapter.mp3", url)
+
+    def test_offline_url_is_none_when_orbit_is_not_configured(self):
+        with patch.object(settings, "orbit_supabase_url", ""):
+            self.assertIsNone(public_audiobook_offline_url("crossing-ubuntu/01_Chapter.mp3"))
+            self.assertIsNone(public_audiobook_download_all_url("crossing-ubuntu"))
+
+    def test_offline_url_is_none_for_a_missing_path(self):
+        with patch.object(settings, "orbit_supabase_url", ORBIT_URL):
+            self.assertIsNone(public_audiobook_offline_url(None))
+
+    def test_download_all_url_points_at_the_whole_book_zip(self):
+        with patch.object(settings, "orbit_supabase_url", ORBIT_URL):
+            url = public_audiobook_download_all_url("crossing-ubuntu")
+        assert url is not None
+        self.assertTrue(url.startswith(ORBIT_URL))
+        self.assertIn(
+            "/audiobook-audio/crossing-ubuntu/offline/crossing-ubuntu-offline.zip", url
+        )
 
 
 if __name__ == "__main__":

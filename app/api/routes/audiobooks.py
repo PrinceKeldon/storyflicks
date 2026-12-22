@@ -6,7 +6,12 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_current_user, supabase
 from app.core.config import settings
 from app.core.security import AuthenticatedUser
-from app.services.storage import public_audiobook_url, public_storage_url
+from app.services.storage import (
+    public_audiobook_download_all_url,
+    public_audiobook_offline_url,
+    public_audiobook_url,
+    public_storage_url,
+)
 
 router = APIRouter()
 
@@ -85,6 +90,7 @@ async def get_story_audiobook(
         "audiobook": {
             **book,
             "cover_url": cover_url,
+            "download_all_url": public_audiobook_download_all_url(slug),
         },
         "chapters": [
             {
@@ -93,6 +99,7 @@ async def get_story_audiobook(
                 "position": chapter["position"],
                 "duration_seconds": chapter["duration_seconds"],
                 "audio_url": public_audiobook_url(chapter.get("audio_path")),
+                "download_url": public_audiobook_offline_url(chapter.get("audio_path")),
             }
             for chapter in chapters
         ],

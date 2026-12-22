@@ -240,6 +240,14 @@ export function OrbitPlayerSection({ audiobook }: { audiobook: AudiobookResponse
           <button type="button" className="primary-button orbit-play-all" onClick={handlePlayAll}>
             {playLabel} <span>{isPlaying ? "❚❚" : "▶"}</span>
           </button>
+          {queue.downloadAllUrl && (
+            <>
+              <a className="orbit-download-all" href={queue.downloadAllUrl} download>
+                Download the whole book for offline listening <span>↓</span>
+              </a>
+              <p className="orbit-download-note">48 kbps · about 146 MB · best on WiFi</p>
+            </>
+          )}
           {state.error && isThisQueue && (
             <p role="alert" className="orbit-error">
               {state.error}
@@ -264,6 +272,16 @@ export function OrbitPlayerSection({ audiobook }: { audiobook: AudiobookResponse
               </button>
               <span className="orbit-track-title">{track.title}</span>
               <span className="orbit-track-duration">{formatClock(track.durationSeconds)}</span>
+              {track.downloadUrl && (
+                <a
+                  className="orbit-track-download"
+                  href={track.downloadUrl}
+                  download={`${track.title}.mp3`}
+                  aria-label={`Download ${track.title} for offline listening`}
+                >
+                  ↓
+                </a>
+              )}
               {active && (
                 <span className="orbit-track-progress" style={{ width: `${chapterProgress * 100}%` }} />
               )}
@@ -383,6 +401,15 @@ export function OrbitDock() {
               <p className="orbit-dock-chapters-meta">
                 {state.queue.tracks.length} CHAPTERS · {formatClock(totalDuration).toUpperCase()}
               </p>
+              {state.queue.downloadAllUrl && (
+                <a
+                  className="orbit-dock-chapters-download"
+                  href={state.queue.downloadAllUrl}
+                  download
+                >
+                  Download all ↓
+                </a>
+              )}
               <button
                 type="button"
                 className="orbit-dock-chapters-close"

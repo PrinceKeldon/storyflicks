@@ -15,9 +15,22 @@ run report printed at the end.
 Usage:
     ORBIT_SUPABASE_URL=https://fmqexveebybpdohmqanx.supabase.co \
     ORBIT_SUPABASE_SERVICE_ROLE_KEY=<service-role key> \
-    python3 scripts/upload_crossing_ubuntu_audio.py [--check-only]
+    python3 scripts/upload_crossing_ubuntu_audio.py [--check-only] [--offline-only]
 
     --check-only   skip uploading; only verify the 28 public URLs resolve.
+    --offline-only skip the streaming files; only build and upload the
+                   offline copies (see below).
+
+Offline copies: every chapter is also stored as a small file for
+downloading and offline listening, under crossing-ubuntu/offline/<file>,
+plus one whole-book zip (crossing-ubuntu-offline.zip) in the same folder.
+The offline copy is the same narration re-encoded to 48 kbps mono MP3
+(24 kHz, libmp3lame): spoken word needs nothing more, and it halves the
+book from ~323 MB to ~150 MB. The transcode runs automatically here with
+ffmpeg, which must be installed. The streaming files are never touched.
+The app serves the offline copies from the download links it builds from
+the same paths, so a future audiobook only needs its own offline step
+added the same way.
 
 The bucket must already exist (supabase/orbit-migrations/
 20261222190000_add_audiobook_audio_bucket.sql, applied in the Orbit
@@ -31,12 +44,28 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.request
+import zipfile
 
 BUCKET = "audiobook-audio"
 PREFIX = "crossing-ubuntu"
+OFFLINE_PREFIX = "crossing-ubuntu/offline"
+OFFLINE_BITRATE = "48k"
+OFFLINE_ZIP_NAME = "crossing-ubuntu-offline.zip"
+OFFLINE_DIR = os.path.normpath(
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "..",
+        "..",
+        "user",
+        "files",
+        "crossing-ubuntu-audiobook-offline",
+    )
+)
 AUDIO_DIR = os.path.normpath(
     os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -94,9 +123,134 @@ def request(method: str, url: str, data: bytes | None, headers: dict) -> urllib.
     return urllib.request.urlopen(req, timeout=120)
 
 
+def offline_public_url(base: str, name: str) -> str:
+    return f"{base}/storage/v1/object/public/{BUCKET}/{OFFLINE_PREFIX}/{name}"
+
+
+def upload_file(local_path: str, remote_path: str, public_url_value: str, headers: dict, base: str, report: dict, label: str, check_only: bool = False) -> None:
+    """Upload one file with the skip-if-present rule, then verify it serves publicly."""
+    size = os.path.getsize(local_path)
+    if not check_only:
+        try:
+            with request("HEAD", storage_url(base, f"{BUCKET}/{remote_path}"), None, headers) as resp:
+                if int(resp.headers.get("Content-Length", -1)) == size:
+                    print(f"skip   {label} (already in bucket, {size} bytes)")
+                    report["skipped"].append(label)
+                    return
+        except urllib.error.HTTPError as exc:
+            # 404, or 400 with an empty body: this environment answers a
+            # missing object with HTTP 400 and no body on the authenticated
+            # HEAD. Either way the object is not there — upload it.
+            if exc.code not in (404, 400):
+                print(f"HEAD failed for {label}: HTTP {exc.code}", file=sys.stderr)
+                report["failed"].append(label)
+                return
+        except urllib.error.URLError as exc:
+            print(f"HEAD failed for {label}: {exc}", file=sys.stderr)
+            report["failed"].append(label)
+            return
+
+        with open(local_path, "rb") as fh:
+            data = fh.read()
+        try:
+            with request(
+                "POST",
+                storage_url(base, f"{BUCKET}/{remote_path}"),
+                data,
+                {**headers, "Content-Type": "audio/mpeg" if local_path.endswith(".mp3") else "application/zip", "x-upsert": "true"},
+            ) as resp:
+                resp.read()
+            print(f"upload {label} ({size} bytes)")
+            report["uploaded"].append(label)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")[:300]
+            print(f"FAILED {label}: HTTP {exc.code} {body}", file=sys.stderr)
+            report["failed"].append(label)
+            return
+        except urllib.error.URLError as exc:
+            print(f"FAILED {label}: {exc}", file=sys.stderr)
+            report["failed"].append(label)
+            return
+
+    try:
+        with request("HEAD", public_url_value, None, {}) as resp:
+            length = int(resp.headers.get("Content-Length", -1))
+        if length == size:
+            report["verified"].append(label)
+        else:
+            print(
+                f"UNVERIFIED {label}: public URL serves {length} bytes, local file is {size}",
+                file=sys.stderr,
+            )
+            report["unverified"].append(label)
+    except urllib.error.HTTPError as exc:
+        print(f"UNVERIFIED {label}: public URL returned HTTP {exc.code}", file=sys.stderr)
+        report["unverified"].append(label)
+    except urllib.error.URLError as exc:
+        print(f"UNVERIFIED {label}: {exc}", file=sys.stderr)
+        report["unverified"].append(label)
+
+
+def build_offline_copies(check_only: bool = False) -> int:
+    """Transcode every chapter to the 48 kbps offline copy. Returns 0 or 2."""
+    if shutil.which("ffmpeg") is None:
+        print("ffmpeg is not installed; it is needed to build the offline copies.", file=sys.stderr)
+        return 2
+    os.makedirs(OFFLINE_DIR, exist_ok=True)
+    for name, _seconds in TRACKS:
+        src = os.path.join(AUDIO_DIR, name)
+        dst = os.path.join(OFFLINE_DIR, name)
+        if os.path.isfile(dst) and os.path.getsize(dst) > 0:
+            print(f"keep   offline/{name} (already transcoded)")
+            continue
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", src,
+             "-codec:a", "libmp3lame", "-b:a", OFFLINE_BITRATE, "-ac", "1", "-ar", "24000", dst],
+            capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            print(f"FAILED transcode {name}: {result.stderr.strip()[:300]}", file=sys.stderr)
+            return 2
+        print(f"encode offline/{name} ({os.path.getsize(dst)} bytes)")
+    return 0
+
+
+def upload_offline_copies(base: str, headers: dict, check_only: bool = False) -> int:
+    """Upload the 48 kbps copies and the whole-book zip. Returns 0 or 1."""
+    report: dict = {"uploaded": [], "skipped": [], "failed": [], "verified": [], "unverified": []}
+    if build_offline_copies(check_only) != 0:
+        return 1
+    for name, _seconds in TRACKS:
+        upload_file(
+            os.path.join(OFFLINE_DIR, name),
+            f"{OFFLINE_PREFIX}/{name}",
+            offline_public_url(base, name),
+            headers, base, report, f"offline/{name}", check_only,
+        )
+    zip_path = os.path.join(OFFLINE_DIR, OFFLINE_ZIP_NAME)
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
+        for name, _seconds in TRACKS:
+            zf.write(os.path.join(OFFLINE_DIR, name), arcname=name)
+    print(f"zip    {OFFLINE_ZIP_NAME} ({os.path.getsize(zip_path)} bytes)")
+    upload_file(
+        zip_path,
+        f"{OFFLINE_PREFIX}/{OFFLINE_ZIP_NAME}",
+        offline_public_url(base, OFFLINE_ZIP_NAME),
+        headers, base, report, f"offline/{OFFLINE_ZIP_NAME}", check_only,
+    )
+    print()
+    print("offline: " + json.dumps({k: len(v) for k, v in report.items()}, indent=2))
+    if report["failed"] or report["unverified"]:
+        print("Some offline files did not load or verify — see above.", file=sys.stderr)
+        return 1
+    print(f"All {len(TRACKS)} offline chapters and the whole-book zip are serving publicly.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-only", action="store_true", help="verify only, do not upload")
+    parser.add_argument("--offline-only", action="store_true", help="only build and upload the offline copies")
     args = parser.parse_args()
 
     base = (os.environ.get("ORBIT_SUPABASE_URL") or "").rstrip("/")
@@ -121,6 +275,8 @@ def main() -> int:
         "apikey": service_key,
         "Authorization": f"Bearer {service_key}",
     }
+    if args.offline_only:
+        return upload_offline_copies(base, headers, args.check_only)
     report: dict = {"uploaded": [], "skipped": [], "failed": [], "verified": [], "unverified": []}
 
     for name, _seconds in TRACKS:
@@ -205,7 +361,7 @@ def main() -> int:
         "Next: apply supabase/seed/crossing-ubuntu-audiobook.sql in the\n"
         "storyflicks project, then supabase/seed/crossing-ubuntu-publish.sql."
     )
-    return 0
+    return upload_offline_copies(base, headers, args.check_only)
 
 
 if __name__ == "__main__":

@@ -31,3 +31,31 @@ def public_audiobook_url(storage_path: str | None) -> str | None:
     return public_storage_url_for(
         settings.audiobook_audio_bucket, storage_path, settings.orbit_supabase_url
     )
+
+
+def public_audiobook_offline_url(storage_path: str | None) -> str | None:
+    """Public URL for the 48 kbps offline copy of a chapter.
+
+    The offline copy lives next to the streaming file, in an `offline/`
+    folder under the same book prefix, so the download link is derived
+    from the chapter's own audio path. Returns None until Orbit is
+    configured, like the streaming URL.
+    """
+    if not settings.orbit_supabase_url or not storage_path:
+        return None
+    directory, _, filename = storage_path.rpartition("/")
+    offline_path = f"{directory}/offline/{filename}" if directory else f"offline/{filename}"
+    return public_storage_url_for(
+        settings.audiobook_audio_bucket, offline_path, settings.orbit_supabase_url
+    )
+
+
+def public_audiobook_download_all_url(slug: str) -> str | None:
+    """Public URL for the whole-book offline zip (all chapters, 48 kbps)."""
+    if not settings.orbit_supabase_url:
+        return None
+    return public_storage_url_for(
+        settings.audiobook_audio_bucket,
+        f"{slug}/offline/{slug}-offline.zip",
+        settings.orbit_supabase_url,
+    )
