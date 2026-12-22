@@ -7,7 +7,6 @@ from app.api.deps import get_current_user, supabase
 from app.core.config import settings
 from app.core.security import AuthenticatedUser
 from app.services.storage import (
-    public_audiobook_download_all_url,
     public_audiobook_offline_url,
     public_audiobook_url,
     public_storage_url,
@@ -90,7 +89,14 @@ async def get_story_audiobook(
         "audiobook": {
             **book,
             "cover_url": cover_url,
-            "download_all_url": public_audiobook_download_all_url(slug),
+            # The whole-book zip is not uploaded yet: the Orbit bucket caps
+            # files at 64 MiB and the zip is 146 MB, so the Storage API
+            # refuses it. The per-chapter downloads work. Once the bucket
+            # limit is raised (SQL: UPDATE storage.buckets SET
+            # file_size_limit = 209715200 WHERE id = 'audiobook-audio')
+            # and the zip is uploaded, return
+            # public_audiobook_download_all_url(slug) here instead.
+            "download_all_url": None,
         },
         "chapters": [
             {

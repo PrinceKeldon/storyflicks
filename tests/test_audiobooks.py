@@ -90,11 +90,10 @@ class AudiobookEndpointTests(unittest.IsolatedAsyncioTestCase):
                 "/storage/v1/object/public/audiobook-audio/crossing-ubuntu/offline/01_Chapter.mp3"
             )
         )
-        self.assertTrue(
-            result["audiobook"]["download_all_url"].endswith(
-                "/storage/v1/object/public/audiobook-audio/crossing-ubuntu/offline/crossing-ubuntu-offline.zip"
-            )
-        )
+        # No whole-book zip yet: the Orbit bucket caps files at 64 MiB and
+        # the zip is 146 MB, so the route returns no whole-book link until
+        # the bucket limit is raised and the zip is uploaded.
+        self.assertIsNone(result["audiobook"]["download_all_url"])
         self.assertEqual(result["story"]["slug"], "crossing-ubuntu")
 
     async def test_audiobook_endpoint_is_unavailable_without_orbit_configured(self):

@@ -30,7 +30,12 @@ book from ~323 MB to ~150 MB. The transcode runs automatically here with
 ffmpeg, which must be installed. The streaming files are never touched.
 The app serves the offline copies from the download links it builds from
 the same paths, so a future audiobook only needs its own offline step
-added the same way.
+added the same way. The whole-book zip only uploads when the bucket
+allows files that large: the Orbit bucket caps files at 64 MiB and the
+zip is ~146 MB, so until the limit is raised (SQL: UPDATE
+storage.buckets SET file_size_limit = 209715200 WHERE id =
+'audiobook-audio') the zip step warns and the run still passes on the
+chapters alone.
 
 The bucket must already exist (supabase/orbit-migrations/
 20261222190000_add_audiobook_audio_bucket.sql, applied in the Orbit
@@ -232,12 +237,27 @@ def upload_offline_copies(base: str, headers: dict, check_only: bool = False) ->
         for name, _seconds in TRACKS:
             zf.write(os.path.join(OFFLINE_DIR, name), arcname=name)
     print(f"zip    {OFFLINE_ZIP_NAME} ({os.path.getsize(zip_path)} bytes)")
+    zip_label = f"offline/{OFFLINE_ZIP_NAME}"
     upload_file(
         zip_path,
         f"{OFFLINE_PREFIX}/{OFFLINE_ZIP_NAME}",
         offline_public_url(base, OFFLINE_ZIP_NAME),
-        headers, base, report, f"offline/{OFFLINE_ZIP_NAME}", check_only,
+        headers, base, report, zip_label, check_only,
     )
+    if zip_label in report["failed"]:
+        # The zip is best-effort: the Orbit bucket caps files at 64 MiB
+        # and the whole-book zip is larger, so the Storage API refuses
+        # it. The chapters are what matter for offline listening; raise
+        # the limit first (SQL: UPDATE storage.buckets SET
+        # file_size_limit = 209715200 WHERE id = 'audiobook-audio'),
+        # then re-run with --offline-only.
+        report["failed"].remove(zip_label)
+        print(
+            f"WARNING {zip_label} did not upload: the Orbit bucket caps "
+            "files at 64 MiB and the zip is larger. Raise the limit "
+            "first, then re-run with --offline-only.",
+            file=sys.stderr,
+        )
     print()
     print("offline: " + json.dumps({k: len(v) for k, v in report.items()}, indent=2))
     if report["failed"] or report["unverified"]:

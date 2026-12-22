@@ -240,13 +240,15 @@ export function OrbitPlayerSection({ audiobook }: { audiobook: AudiobookResponse
           <button type="button" className="primary-button orbit-play-all" onClick={handlePlayAll}>
             {playLabel} <span>{isPlaying ? "❚❚" : "▶"}</span>
           </button>
-          {queue.downloadAllUrl && (
+          {queue.downloadAllUrl ? (
             <>
               <a className="orbit-download-all" href={queue.downloadAllUrl} download>
                 Download the whole book for offline listening <span>↓</span>
               </a>
               <p className="orbit-download-note">48 kbps · about 146 MB · best on WiFi</p>
             </>
+          ) : (
+            <p className="orbit-download-note">Download any chapter below (↓) to listen offline</p>
           )}
           {state.error && isThisQueue && (
             <p role="alert" className="orbit-error">
