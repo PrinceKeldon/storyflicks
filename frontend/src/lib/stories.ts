@@ -31,6 +31,16 @@ export type StoryResponse = {
     cover_url?: string | null;
     published_at?: string | null;
     updated_at?: string | null;
+    /** Present when the story has a published spoken edition. */
+    audiobook?: {
+      id: string;
+      title: string;
+      slug: string;
+      narrator?: string | null;
+      language?: string | null;
+      total_duration_seconds: number;
+      ai_disclosure?: "human-made" | "ai-assisted" | "ai-generated" | null;
+    } | null;
   };
   episodes: Episode[];
   materials?: {id:string;title:string;section_type:string;placement:"front_matter"|"back_matter";position:number}[];

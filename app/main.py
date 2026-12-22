@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import account, creator, creator_content, creator_assets, creator_dashboard, creator_revisions, episodes, internal, library, manuscript, materials, notifications, stories, studio_agent, support
+from app.api.routes import account, audiobooks, creator, creator_content, creator_assets, creator_dashboard, creator_revisions, episodes, internal, library, manuscript, materials, notifications, stories, studio_agent, support
 from app.core.config import settings
 from app.core.middleware import RequestSizeLimitMiddleware
 from app.core.rate_limit import RateLimitMiddleware
@@ -23,6 +23,7 @@ app.add_middleware(
 app.include_router(account.router, prefix=settings.api_v1_prefix, tags=["Account"])
 app.include_router(support.router, prefix=settings.api_v1_prefix, tags=["Reader Support"])
 app.include_router(stories.router, prefix=settings.api_v1_prefix, tags=["Stories"])
+app.include_router(audiobooks.router, prefix=settings.api_v1_prefix, tags=["Audiobooks"])
 app.include_router(episodes.router, prefix=settings.api_v1_prefix, tags=["Episodes"])
 app.include_router(library.router, prefix=settings.api_v1_prefix, tags=["Library"])
 app.include_router(notifications.router, prefix=settings.api_v1_prefix, tags=["Notifications"])

@@ -95,9 +95,30 @@ async def list_stories(
         ).encode()
         next_cursor = base64.urlsafe_b64encode(raw_cursor).decode().rstrip("=")
 
+    # The catalogue cards show an Audiobook badge when the story has a
+    # published spoken edition. One small lookup; the table stays tiny.
+    audiobook_rows = await supabase.admin_get(
+        "audiobooks",
+        {"select": "story_id,total_duration_seconds", "status": "eq.published"},
+    )
+    audiobook_by_story = {row.get("story_id"): row for row in audiobook_rows}
+
     return {
         "items": [
-            {**row, "cover_url": public_storage_url(row.get("cover_path"))}
+            {
+                **row,
+                "cover_url": public_storage_url(row.get("cover_path")),
+                "has_audiobook": row["id"] in audiobook_by_story,
+                "audiobook": (
+                    {
+                        "total_duration_seconds": audiobook_by_story[row["id"]].get(
+                            "total_duration_seconds"
+                        )
+                    }
+                    if row["id"] in audiobook_by_story
+                    else None
+                ),
+            }
             for row in page
         ],
         "next_cursor": next_cursor,
@@ -177,6 +198,16 @@ async def get_story(slug: str = Path(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_le
         },
     )
     story["cover_url"] = public_storage_url(story.get("cover_path"))
+    audiobook_rows = await supabase.admin_get(
+        "audiobooks",
+        {
+            "select": "id,title,slug,narrator,language,total_duration_seconds,ai_disclosure",
+            "story_id": f"eq.{story['id']}",
+            "status": "eq.published",
+            "limit": "1",
+        },
+    )
+    story["audiobook"] = audiobook_rows[0] if audiobook_rows else None
     return {"story": story, "episodes": episodes, "materials": materials}
 
 

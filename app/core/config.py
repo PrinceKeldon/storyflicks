@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     agent_max_tool_rounds: int = 8
     frontend_base_url: str = "http://localhost:3000"
     story_assets_bucket: str = "story-assets"
+    # Audiobook chapters live here, never in story-assets: that bucket is
+    # images-only with a 10 MB limit and chapters run 10-40 minutes each.
+    audiobook_audio_bucket: str = "audiobook-audio"
+    # The audio files live in the Santoori / ORBIT Supabase project
+    # (ref fmqexveebybpdohmqanx), in the audiobook-audio bucket there.
+    # The API only needs the base URL to build public audio URLs; the
+    # service key is used by scripts/upload_crossing_ubuntu_audio.py for
+    # the one-off chapter upload, never by the API itself.
+    orbit_supabase_url: str = ""
+    orbit_supabase_service_role_key: str = ""
     cors_origins: list[str] = ["http://localhost:3000"]
     rate_limit_enabled: bool = True
     # Number of trusted proxies in front of the API (Render adds one X-Forwarded-For hop).

@@ -4,6 +4,10 @@ import { notFound } from "next/navigation";
 import BookmarkButton from "./bookmark-button";
 import SupportStoryButton from "./support-story-button";
 import LegalLinks from "../../legal-links";
+import AudiobookBadge from "../../../components/audiobook-badge";
+import { OrbitPlayerSection } from "../../../components/orbit-player";
+import { getAudiobook } from "../../../lib/audiobook";
+import { toIso8601Duration } from "../../../lib/orbit/time";
 import type { Metadata } from "next";
 import { SITE_URL, cardVersion, getStory, shortText, type StoryResponse } from "../../../lib/stories";
 
@@ -44,6 +48,9 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
   if (!result) notFound();
   const story = result.story;
   const episodes = result.episodes;
+  // The spoken edition is optional: a missing or failing audiobook fetch
+  // never takes the story page down.
+  const audiobook = await getAudiobook(slug).catch(() => null);
   const structuredData = {
     "@context": "https://schema.org",
     "@type": story.content_format === "series" ? "CreativeWorkSeries" : "Book",
@@ -55,6 +62,32 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
     ...(story.cover_url ? { image: story.cover_url } : {}),
     ...(episodes.length ? { hasPart: episodes.map((episode) => ({ "@type": "CreativeWork", name: episode.title, url: `${SITE_URL}/stories/${encodeURIComponent(slug)}#episode-${episode.id}`, ...(episode.synopsis ? { description: shortText(episode.synopsis, 300) } : {}), datePublished: episode.published_at })) } : {}),
   };
+  // Schema.org Audiobook for the spoken edition, when the story has one.
+  const audiobookData = audiobook
+    ? {
+        "@context": "https://schema.org",
+        "@type": "Audiobook",
+        name: audiobook.audiobook.title,
+        url: `${SITE_URL}/stories/${encodeURIComponent(slug)}#audiobook`,
+        ...(shortText(audiobook.audiobook.description || story.synopsis || story.tagline, 500)
+          ? { description: shortText(audiobook.audiobook.description || story.synopsis || story.tagline, 500) }
+          : {}),
+        ...(audiobook.audiobook.narrator
+          ? { readBy: { "@type": "Person", name: audiobook.audiobook.narrator } }
+          : {}),
+        ...(story.author_name ? { author: { "@type": "Person", name: story.author_name } } : {}),
+        duration: toIso8601Duration(audiobook.audiobook.total_duration_seconds),
+        ...(audiobook.audiobook.language ? { inLanguage: audiobook.audiobook.language } : {}),
+        ...(audiobook.audiobook.cover_url ? { image: audiobook.audiobook.cover_url } : {}),
+        hasPart: audiobook.chapters.map((chapter) => ({
+          "@type": "CreativeWork",
+          name: chapter.title,
+          position: chapter.position,
+          duration: toIso8601Duration(chapter.duration_seconds),
+          ...(chapter.audio_url ? { contentUrl: chapter.audio_url } : {}),
+        })),
+      }
+    : null;
   const sectionLabel = story.section_label || "Episode";
   const sectionLabelPlural = story?.section_label_plural || "Episodes";
   const isChapterGuide = sectionLabel.trim().toLowerCase() === "chapter";
@@ -73,6 +106,7 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
   return (
     <main className="app-shell detail-shell">
       {structuredData && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />}
+      {audiobookData && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(audiobookData).replace(/</g, "\\u003c") }} />}
       <header className="detail-top"><Link href="/" className="back-link">← Back to Discover</Link><span className="detail-label">{story.origin_type === "storyflicks_original" ? "STORYFLICKS ORIGINAL" : story.origin_type === "previously_published" ? "PREVIOUSLY PUBLISHED" : "INDEPENDENT STORY"}</span></header>
       <section className="story-intro">
         <div className={story?.cover_url ? "story-poster has-cover" : "story-poster"} aria-label={`${story?.title ?? "Story"} book cover artwork`}>
@@ -86,6 +120,7 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
           <p className="story-synopsis">{story.synopsis || "Story details are coming soon."}</p>
           <div className="story-facts"><span>{episodes.length} PUBLISHED {sectionLabelPlural.toUpperCase()}</span><span>{(story?.completion_status || "ongoing").toUpperCase()}</span><span>{story?.first_episode_free === false ? "ACCESS REQUIRED" : "FREE READING · UNLOCK THE NEXT EPISODE WITH YOUR REACTION"}</span></div>
           {displayedGenres.length ? <p className="story-genres">{displayedGenres.join(" · ")}</p> : null}
+          {audiobook && <AudiobookBadge totalDurationSeconds={audiobook.audiobook.total_duration_seconds} href="#audiobook" />}
           <div className="story-primary-actions">{episodes[0]?.id && <Link href={`/stories/${slug}/read/${episodes[0].id}`} className="primary-button">Read first {sectionLabel.toLowerCase()} <span>→</span></Link>}<a href="#episodes" className={episodes[0]?.id ? "outline-button" : "primary-button"}>Explore {sectionLabelPlural.toLowerCase()} <span>↓</span></a>{story?.id && <BookmarkButton storyId={story.id} slug={slug} />}</div>
           {episodes[0]?.id && <Link href={`/stories/${slug}/reviews/${episodes[0].id}`} className="story-discussion-link">Enter the Review Room <span>↗</span></Link>}
           {story?.id && <SupportStoryButton storyId={story.id} slug={slug} />}
@@ -115,6 +150,7 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
         </div>
         <p className="episode-note">{story?.completion_status === "completed" ? "This story is complete. Enjoy the full journey." : `More ${sectionLabelPlural.toLowerCase()} are in the works. Follow the story as it unfolds.`}</p>
       </section>
+      {audiobook && <OrbitPlayerSection audiobook={audiobook} />}
       {backMatter.length>0&&<section className="episode-guide sf-reader-material-guide"><div className="section-heading"><div><p className="eyebrow">AFTER THE STORY</p><h2>Closing pages<span>.</span></h2></div><span className="guide-count">{backMatter.length} SECTIONS</span></div><div className="episode-list">{backMatter.map(item=><Link href={`/stories/${slug}/material/${item.id}`} className="episode-row chapter-guide-row" key={item.id}><span className="episode-number">·</span><div className="episode-copy"><h3>{item.title}</h3></div><span className="episode-arrow">↗</span></Link>)}</div></section>}
       <footer className="footer"><Link className="wordmark" href="/">STORY<span>FLICKS</span><i>.</i></Link><p>Stories worth staying for.</p><span>© {new Date().getFullYear()} STORYFLICKS</span><LegalLinks /></footer>
     </main>

@@ -2425,3 +2425,84 @@ html[data-theme="dark"] body :is(input,textarea,select)::placeholder {
 
 /* Featured synopsis is a distinct, readable block from the optional promotional tagline. */
 .feature-synopsis{font-size:17px;line-height:1.7;color:#e0ddd6;margin:10px 0 18px;max-width:60ch}
+
+/* Orbit player — the storyflicks skin. The cover disc spins while audio
+ * plays (like the record on theradiosociety); the orbit ring around it is
+ * the progress indicator and never rotates. Bookish, warm, token-driven
+ * so the light theme picks it up too. */
+
+.audiobook-badge{display:inline-flex;align-items:center;gap:8px;margin:10px 0 2px;padding:7px 11px;border:1px solid var(--line);border-radius:999px;font:14px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1.2px;color:var(--mint);text-decoration:none}
+.audiobook-badge:hover{border-color:var(--mint)}
+.audiobook-badge-mark{width:17px;height:17px}
+.search-result-copy .audiobook-badge{margin:12px 0 14px}
+
+.orbit-section{border-top:1px solid var(--line);padding:55px 7% 80px}
+.orbit-hero{display:grid;grid-template-columns:264px 1fr;gap:56px;align-items:center;margin-top:34px}
+.orbit-disc-wrap{position:relative;flex:none}
+.orbit-disc-large{width:264px;height:264px}
+.orbit-disc-small{width:48px;height:48px}
+.orbit-ring{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.orbit-ring-track{fill:none;stroke:color-mix(in srgb,var(--paper) 20%,transparent);stroke-width:2.5}
+.orbit-ring-progress{fill:none;stroke:var(--mint);stroke-width:2.5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center}
+.orbit-disc{position:absolute;inset:11px;border-radius:50%;overflow:hidden;background:var(--slate);box-shadow:0 18px 48px rgba(0,0,0,.35);animation:orbit-spin 28s linear infinite;animation-play-state:paused}
+.orbit-disc-spinning{animation-play-state:running}
+.orbit-disc-cover{display:block;width:100%;height:100%;object-fit:cover}
+.orbit-disc-fallback{display:grid;place-items:center;width:100%;height:100%;color:var(--amber)}
+.orbit-disc-headphones{width:44%;height:44%}
+.orbit-disc-toggle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;border:1px solid rgba(232,227,217,.4);background:rgba(13,23,19,.55);color:var(--paper);font-size:19px;cursor:pointer;display:grid;place-items:center;z-index:2}
+.orbit-disc-toggle:hover{background:var(--mint);color:#0d1713;border-color:var(--mint)}
+.orbit-disc-small .orbit-disc-toggle{width:100%;height:100%;border:0;background:none;opacity:0}
+.orbit-disc-small .orbit-disc{inset:5px;box-shadow:none}
+@keyframes orbit-spin{to{transform:rotate(360deg)}}
+
+.orbit-now-playing{font:15px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1.4px;color:var(--mint);margin:0 0 12px}
+.orbit-hero-copy h3{font:500 29px var(--font-playfair), 'Playfair Display',Georgia,serif;margin:0 0 8px}
+.orbit-narrator{font:italic 19px var(--font-playfair), 'Playfair Display',Georgia,serif;color:var(--amber);margin:0 0 6px}
+.orbit-disclosure{font-size:14px;color:var(--muted);margin:0 0 4px}
+.orbit-seek{height:6px;border-radius:999px;background:color-mix(in srgb,var(--paper) 15%,transparent);cursor:pointer;margin:24px 0 8px;outline-offset:4px}
+.orbit-seek:focus-visible{outline:2px solid var(--mint)}
+.orbit-seek-fill{display:block;height:100%;border-radius:inherit;background:var(--mint)}
+.orbit-times{display:flex;justify-content:space-between;font:14px var(--font-dm-mono), 'DM Mono',monospace;color:var(--muted);margin:0}
+.orbit-controls{display:flex;align-items:center;gap:12px;margin:20px 0}
+.orbit-pill{border:1px solid #666961;background:none;color:var(--paper);padding:10px 14px;font-size:15px;cursor:pointer}
+.orbit-pill:hover{border-color:var(--mint);color:var(--mint)}
+.orbit-round{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:none;color:var(--paper);font:14px var(--font-dm-mono), 'DM Mono',monospace;cursor:pointer;flex:none}
+.orbit-round:hover{border-color:var(--mint);color:var(--mint)}
+.orbit-play-all{margin-top:4px}
+.orbit-error{color:#e58b7b;font-size:15px;line-height:1.6;margin:14px 0 0}
+
+.orbit-tracklist{list-style:none;margin:38px 0 0;padding:0;border-top:1px solid var(--line)}
+.orbit-tracklist li{display:flex;align-items:center;gap:16px;padding:15px 10px;border-bottom:1px solid var(--line)}
+.orbit-track-active{background:rgba(67,184,137,.07)}
+.orbit-track-number{font:15px var(--font-dm-mono), 'DM Mono',monospace;color:var(--mint);width:28px;flex:none}
+.orbit-track-toggle{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:none;color:var(--paper);font-size:11px;cursor:pointer;flex:none;display:grid;place-items:center}
+.orbit-track-toggle:hover{border-color:var(--mint);color:var(--mint)}
+.orbit-track-title{flex:1;font:500 19px var(--font-playfair), 'Playfair Display',Georgia,serif}
+.orbit-track-duration{font:14px var(--font-dm-mono), 'DM Mono',monospace;color:var(--muted)}
+
+.orbit-dock{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--slate);border-top:1px solid var(--line);box-shadow:0 -8px 30px rgba(0,0,0,.3)}
+.orbit-dock-progress{position:absolute;top:-1px;left:0;height:2px;background:var(--mint)}
+.orbit-dock-inner{display:flex;align-items:center;gap:14px;max-width:1240px;margin:0 auto;padding:10px 20px}
+.orbit-dock-minimised .orbit-dock-inner{padding:6px 20px}
+.orbit-dock-wordmark{font:12px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1.6px;color:var(--mint);white-space:nowrap}
+.orbit-dock-copy{flex:1;min-width:0}
+.orbit-dock-title{margin:0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbit-dock-subtitle{margin:2px 0 0;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbit-dock-counter,.orbit-dock-times{font:14px var(--font-dm-mono), 'DM Mono',monospace;color:var(--muted);white-space:nowrap}
+.orbit-dock-round{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:none;color:var(--paper);font-size:13px;cursor:pointer;flex:none;display:grid;place-items:center}
+.orbit-dock-round:hover{border-color:var(--mint);color:var(--mint)}
+.orbit-dock-chevron{border:0;background:none;color:var(--muted);font-size:19px;cursor:pointer;padding:8px;flex:none}
+.orbit-dock-chevron:hover{color:var(--paper)}
+body:has(.orbit-dock){padding-bottom:76px}
+body:has(.orbit-dock-minimised){padding-bottom:60px}
+
+@media (max-width: 760px){
+  .orbit-hero{grid-template-columns:1fr;gap:28px;justify-items:center;text-align:center}
+  .orbit-hero-copy{width:100%}
+  .orbit-controls{justify-content:center}
+  .orbit-dock-wordmark{display:none}
+  .orbit-dock-times{display:none}
+}
+@media (prefers-reduced-motion: reduce){
+  .orbit-disc{animation:none}
+}

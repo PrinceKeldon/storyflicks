@@ -1,6 +1,7 @@
 "use client";
 
 import RemoteImage from "@/components/remote-image";
+import AudiobookBadge from "@/components/audiobook-badge";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -17,6 +18,8 @@ type SearchStory = {
   content_format?: "standalone" | "series" | null;
   section_label_plural?: string | null;
   cover_url?: string | null;
+  /** Present when the story has a published spoken edition. */
+  audiobook?: { total_duration_seconds: number } | null;
 };
 
 export default function SearchResults({
@@ -78,6 +81,7 @@ export default function SearchResults({
               <h3>{item.title}</h3>
               {item.author_name && <p className="catalogue-author-byline">By {item.author_name}</p>}
               <p>{item.synopsis || item.tagline || "Explore the story and discover its world."}</p>
+              {item.audiobook && <AudiobookBadge totalDurationSeconds={item.audiobook.total_duration_seconds} />}
               <span className="text-button">Explore story <span>↗</span></span>
             </div>
           </Link>

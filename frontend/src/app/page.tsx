@@ -5,6 +5,7 @@ import CreatorStudioNavLink from "./creator-studio-nav-link";
 import AccountNavigation from "./account-navigation";
 import LegalLinks from "./legal-links";
 import { coverTone, isRecent } from "@/lib/cover-tone";
+import AudiobookBadge from "@/components/audiobook-badge";
 
 type DiscoverStory = {
   id: string;
@@ -21,6 +22,8 @@ type DiscoverStory = {
   content_format?: "standalone" | "series" | null;
   published_at?: string | null;
   cover_url?: string | null;
+  /** Present when the story has a published spoken edition. */
+  audiobook?: { total_duration_seconds: number } | null;
 };
 
 const navItems = ["Discover", "My Library"];
@@ -140,6 +143,7 @@ export default async function DiscoverPage() {
                   <h3>{story.title}</h3>
                   {story.author_name && <p className="catalogue-author-byline">By {story.author_name}</p>}
                   <p>{storyDescription(story)}</p>
+                  {story.audiobook && <AudiobookBadge totalDurationSeconds={story.audiobook.total_duration_seconds} />}
                   <span className="text-button">Explore story <span>↗</span></span>
                 </div>
               </Link>

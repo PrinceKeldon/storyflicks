@@ -6,6 +6,7 @@ import "./redesign-pages.css";
 import "./reader-clean.css";
 import ThemeProvider from "./theme-provider";
 import AuthSessionProvider from "./auth-session-provider";
+import { OrbitDock } from "../components/orbit-player";
 import { SITE_URL } from "../lib/stories";
 import { fontVariables } from "./fonts";
 
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" data-theme="dark" className={fontVariables} suppressHydrationWarning>
-      <body><AuthSessionProvider><ThemeProvider />{children}</AuthSessionProvider></body>
+      <body><AuthSessionProvider><ThemeProvider />{children}<OrbitDock /></AuthSessionProvider></body>
     </html>
   );
 }
