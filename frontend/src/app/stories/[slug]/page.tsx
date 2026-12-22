@@ -120,7 +120,7 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
           <p className="story-synopsis">{story.synopsis || "Story details are coming soon."}</p>
           <div className="story-facts"><span>{episodes.length} PUBLISHED {sectionLabelPlural.toUpperCase()}</span><span>{(story?.completion_status || "ongoing").toUpperCase()}</span><span>{story?.first_episode_free === false ? "ACCESS REQUIRED" : "FREE READING · UNLOCK THE NEXT EPISODE WITH YOUR REACTION"}</span></div>
           {displayedGenres.length ? <p className="story-genres">{displayedGenres.join(" · ")}</p> : null}
-          {audiobook && <AudiobookBadge totalDurationSeconds={audiobook.audiobook.total_duration_seconds} href="#audiobook" />}
+          {audiobook && <AudiobookBadge slug={slug} audiobook={audiobook} />}
           <div className="story-primary-actions">{episodes[0]?.id && <Link href={`/stories/${slug}/read/${episodes[0].id}`} className="primary-button">Read first {sectionLabel.toLowerCase()} <span>→</span></Link>}<a href="#episodes" className={episodes[0]?.id ? "outline-button" : "primary-button"}>Explore {sectionLabelPlural.toLowerCase()} <span>↓</span></a>{story?.id && <BookmarkButton storyId={story.id} slug={slug} />}</div>
           {episodes[0]?.id && <Link href={`/stories/${slug}/reviews/${episodes[0].id}`} className="story-discussion-link">Enter the Review Room <span>↗</span></Link>}
           {story?.id && <SupportStoryButton storyId={story.id} slug={slug} />}

@@ -81,7 +81,7 @@ export default function SearchResults({
               <h3>{item.title}</h3>
               {item.author_name && <p className="catalogue-author-byline">By {item.author_name}</p>}
               <p>{item.synopsis || item.tagline || "Explore the story and discover its world."}</p>
-              {item.audiobook && <AudiobookBadge totalDurationSeconds={item.audiobook.total_duration_seconds} />}
+              {item.audiobook && <AudiobookBadge slug={item.slug} totalDurationSeconds={item.audiobook.total_duration_seconds} />}
               <span className="text-button">Explore story <span>↗</span></span>
             </div>
           </Link>

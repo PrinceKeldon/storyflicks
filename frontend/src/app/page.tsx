@@ -143,7 +143,7 @@ export default async function DiscoverPage() {
                   <h3>{story.title}</h3>
                   {story.author_name && <p className="catalogue-author-byline">By {story.author_name}</p>}
                   <p>{storyDescription(story)}</p>
-                  {story.audiobook && <AudiobookBadge totalDurationSeconds={story.audiobook.total_duration_seconds} />}
+                  {story.audiobook && <AudiobookBadge slug={story.slug} totalDurationSeconds={story.audiobook.total_duration_seconds} />}
                   <span className="text-button">Explore story <span>↗</span></span>
                 </div>
               </Link>

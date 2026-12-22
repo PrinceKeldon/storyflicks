@@ -2431,7 +2431,7 @@ html[data-theme="dark"] body :is(input,textarea,select)::placeholder {
  * the progress indicator and never rotates. Bookish, warm, token-driven
  * so the light theme picks it up too. */
 
-.audiobook-badge{display:inline-flex;align-items:center;gap:8px;margin:10px 0 2px;padding:7px 11px;border:1px solid var(--line);border-radius:999px;font:14px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1.2px;color:var(--mint);text-decoration:none}
+.audiobook-badge{display:inline-flex;align-items:center;gap:8px;margin:10px 0 2px;padding:7px 11px;border:1px solid var(--line);border-radius:999px;font:14px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1.2px;color:var(--mint);text-decoration:none;cursor:pointer;background:transparent}
 .audiobook-badge:hover{border-color:var(--mint)}
 .audiobook-badge-mark{width:17px;height:17px}
 .search-result-copy .audiobook-badge{margin:12px 0 14px}
