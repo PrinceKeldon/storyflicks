@@ -137,7 +137,15 @@ def main() -> int:
                         report["skipped"].append(name)
                         continue
             except urllib.error.HTTPError as exc:
-                if exc.code != 404:
+                # 404, or 400 with an empty body: this environment answers a
+                # missing object with HTTP 400 and no body on the authenticated
+                # HEAD. Either way the object is not there — upload it. A real
+                # problem (bad auth, missing bucket) surfaces as 401/403/404
+                # elsewhere, and the verification HEAD below still proves the
+                # file landed before the run can pass.
+                if exc.code in (404, 400):
+                    pass
+                else:
                     print(f"HEAD failed for {name}: HTTP {exc.code}", file=sys.stderr)
                     report["failed"].append(name)
                     continue
