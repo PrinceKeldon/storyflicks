@@ -50,12 +50,17 @@ def public_audiobook_offline_url(storage_path: str | None) -> str | None:
     )
 
 
-def public_audiobook_download_all_url(slug: str) -> str | None:
-    """Public URL for the whole-book offline zip (all chapters, 48 kbps)."""
+def public_audiobook_download_part_url(slug: str, part: int) -> str | None:
+    """Public URL for one part zip of the whole-book offline download.
+
+    The book is split into part zips (see the audiobooks route) because
+    the Storage API refuses single uploads over about 50 MB, so a single
+    whole-book zip cannot be stored in this bucket.
+    """
     if not settings.orbit_supabase_url:
         return None
     return public_storage_url_for(
         settings.audiobook_audio_bucket,
-        f"{slug}/offline/{slug}-offline.zip",
+        f"{slug}/offline/{slug}-offline-part-{part}.zip",
         settings.orbit_supabase_url,
     )

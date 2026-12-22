@@ -240,12 +240,17 @@ export function OrbitPlayerSection({ audiobook }: { audiobook: AudiobookResponse
           <button type="button" className="primary-button orbit-play-all" onClick={handlePlayAll}>
             {playLabel} <span>{isPlaying ? "❚❚" : "▶"}</span>
           </button>
-          {queue.downloadAllUrl ? (
+          {queue.downloadParts && queue.downloadParts.length > 0 ? (
             <>
-              <a className="orbit-download-all" href={queue.downloadAllUrl} download>
-                Download the whole book for offline listening <span>↓</span>
-              </a>
-              <p className="orbit-download-note">48 kbps · about 146 MB · best on WiFi</p>
+              <p className="orbit-download-heading">Download the whole book for offline listening</p>
+              <div className="orbit-download-parts">
+                {queue.downloadParts.map((part) => (
+                  <a key={part.label} className="orbit-download-part" href={part.url} download>
+                    {part.label} <span>↓</span>
+                  </a>
+                ))}
+              </div>
+              <p className="orbit-download-note">48 kbps · about 146 MB in 4 parts · best on WiFi</p>
             </>
           ) : (
             <p className="orbit-download-note">Download any chapter below (↓) to listen offline</p>
@@ -403,14 +408,19 @@ export function OrbitDock() {
               <p className="orbit-dock-chapters-meta">
                 {state.queue.tracks.length} CHAPTERS · {formatClock(totalDuration).toUpperCase()}
               </p>
-              {state.queue.downloadAllUrl && (
-                <a
-                  className="orbit-dock-chapters-download"
-                  href={state.queue.downloadAllUrl}
-                  download
-                >
-                  Download all ↓
-                </a>
+              {state.queue.downloadParts && state.queue.downloadParts.length > 0 && (
+                <div className="orbit-dock-chapters-downloads">
+                  {state.queue.downloadParts.map((part) => (
+                    <a
+                      key={part.label}
+                      className="orbit-dock-chapters-download"
+                      href={part.url}
+                      download
+                    >
+                      {part.label} ↓
+                    </a>
+                  ))}
+                </div>
               )}
               <button
                 type="button"

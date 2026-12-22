@@ -39,8 +39,8 @@ export type OrbitQueue = {
   subtitle?: string | null;
   /** Queue artwork — the book cover, the album art, the show art. */
   artworkUrl?: string | null;
-  /** Whole-queue download (one zip of the small copies), when the skin offers one. */
-  downloadAllUrl?: string | null;
+  /** Whole-queue download, split into part zips, when the skin offers one. */
+  downloadParts?: { label: string; url: string }[];
   tracks: OrbitTrack[];
 };
 

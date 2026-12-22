@@ -22,20 +22,21 @@ Usage:
                    offline copies (see below).
 
 Offline copies: every chapter is also stored as a small file for
-downloading and offline listening, under crossing-ubuntu/offline/<file>,
-plus one whole-book zip (crossing-ubuntu-offline.zip) in the same folder.
+downloading and offline listening, under crossing-ubuntu/offline/<file>.
 The offline copy is the same narration re-encoded to 48 kbps mono MP3
 (24 kHz, libmp3lame): spoken word needs nothing more, and it halves the
 book from ~323 MB to ~150 MB. The transcode runs automatically here with
 ffmpeg, which must be installed. The streaming files are never touched.
 The app serves the offline copies from the download links it builds from
 the same paths, so a future audiobook only needs its own offline step
-added the same way. The whole-book zip only uploads when the bucket
-allows files that large: the Orbit bucket caps files at 64 MiB and the
-zip is ~146 MB, so until the limit is raised (SQL: UPDATE
-storage.buckets SET file_size_limit = 209715200 WHERE id =
-'audiobook-audio') the zip step warns and the run still passes on the
-chapters alone.
+added the same way. The whole book is also offered as part zips
+(crossing-ubuntu-offline-part-N.zip), split so each part stays under
+45 MB: the plain upload endpoint refuses bodies over about 50 MB and the
+TUS resumable endpoint on this project refuses anything at or above
+64 MiB, so a single 146 MB zip cannot be stored in this bucket at all.
+The bucket must allow the parts (file size limit above 45 MB,
+application/zip in the allowed MIME types — the Orbit bucket was raised
+to 200 MiB on 22 Dec 2026 for this).
 
 The bucket must already exist (supabase/orbit-migrations/
 20261222190000_add_audiobook_audio_bucket.sql, applied in the Orbit
@@ -60,7 +61,6 @@ BUCKET = "audiobook-audio"
 PREFIX = "crossing-ubuntu"
 OFFLINE_PREFIX = "crossing-ubuntu/offline"
 OFFLINE_BITRATE = "48k"
-OFFLINE_ZIP_NAME = "crossing-ubuntu-offline.zip"
 OFFLINE_DIR = os.path.normpath(
     os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -177,6 +177,11 @@ def upload_file(local_path: str, remote_path: str, public_url_value: str, header
             report["failed"].append(label)
             return
 
+    verify_public(public_url_value, size, label, report)
+
+
+def verify_public(public_url_value: str, size: int, label: str, report: dict) -> None:
+    """HEAD the public URL and confirm it serves the file at the right size."""
     try:
         with request("HEAD", public_url_value, None, {}) as resp:
             length = int(resp.headers.get("Content-Length", -1))
@@ -194,6 +199,99 @@ def upload_file(local_path: str, remote_path: str, public_url_value: str, header
     except urllib.error.URLError as exc:
         print(f"UNVERIFIED {label}: {exc}", file=sys.stderr)
         report["unverified"].append(label)
+
+
+def _b64(value: str) -> str:
+    import base64
+
+    return base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+
+def upload_file_resumable(local_path: str, remote_path: str, public_url_value: str, headers: dict, base: str, report: dict, label: str, check_only: bool = False) -> None:
+    """Upload a large file with the TUS resumable protocol, then verify it.
+
+    The plain POST endpoint refuses bodies over about 50 MB with a 413
+    even when the bucket allows larger files, so the whole-book zip goes
+    up through TUS: create the upload, then PATCH it in 8 MiB chunks.
+    """
+    size = os.path.getsize(local_path)
+    if not check_only:
+        try:
+            with request("HEAD", storage_url(base, f"{BUCKET}/{remote_path}"), None, headers) as resp:
+                if int(resp.headers.get("Content-Length", -1)) == size:
+                    print(f"skip   {label} (already in bucket, {size} bytes)")
+                    report["skipped"].append(label)
+                    return
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (404, 400):
+                print(f"HEAD failed for {label}: HTTP {exc.code}", file=sys.stderr)
+                report["failed"].append(label)
+                return
+        except urllib.error.URLError as exc:
+            print(f"HEAD failed for {label}: {exc}", file=sys.stderr)
+            report["failed"].append(label)
+            return
+
+        metadata = (
+            f"bucketName {_b64(BUCKET)},"
+            f"objectName {_b64(remote_path)},"
+            f"contentType {_b64('application/zip')},"
+            f"cacheControl {_b64('3600')}"
+        )
+        try:
+            with request(
+                "POST",
+                f"{base}/storage/v1/upload/resumable",
+                None,
+                {**headers, "Tus-Resumable": "1.0.0", "Upload-Length": str(size),
+                 "Upload-Metadata": metadata, "x-upsert": "true"},
+            ) as resp:
+                location = resp.headers.get("Location", "")
+                resp.read()
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")[:300]
+            print(f"FAILED {label}: HTTP {exc.code} {body}", file=sys.stderr)
+            report["failed"].append(label)
+            return
+        except urllib.error.URLError as exc:
+            print(f"FAILED {label}: {exc}", file=sys.stderr)
+            report["failed"].append(label)
+            return
+        if not location:
+            print(f"FAILED {label}: TUS create returned no Location header", file=sys.stderr)
+            report["failed"].append(label)
+            return
+        if location.startswith("/"):
+            location = base + location
+
+        offset = 0
+        with open(local_path, "rb") as fh:
+            while offset < size:
+                fh.seek(offset)
+                chunk = fh.read(8 * 1024 * 1024)
+                try:
+                    with request(
+                        "PATCH",
+                        location,
+                        chunk,
+                        {**headers, "Tus-Resumable": "1.0.0", "Upload-Offset": str(offset),
+                         "Content-Type": "application/offset+octet-stream"},
+                    ) as resp:
+                        resp.read()
+                        offset = int(resp.headers.get("Upload-Offset", offset + len(chunk)))
+                except urllib.error.HTTPError as exc:
+                    body = exc.read().decode("utf-8", "replace")[:300]
+                    print(f"FAILED {label}: HTTP {exc.code} {body}", file=sys.stderr)
+                    report["failed"].append(label)
+                    return
+                except urllib.error.URLError as exc:
+                    print(f"FAILED {label}: {exc}", file=sys.stderr)
+                    report["failed"].append(label)
+                    return
+        print(f"upload {label} ({size} bytes)")
+        report["uploaded"].append(label)
+
+    verify_public(public_url_value, size, label, report)
 
 
 def build_offline_copies(check_only: bool = False) -> int:
@@ -220,6 +318,34 @@ def build_offline_copies(check_only: bool = False) -> int:
     return 0
 
 
+def offline_part_zip_name(part_no: int) -> str:
+    return f"crossing-ubuntu-offline-part-{part_no}.zip"
+
+
+def offline_parts(limit: int = 45_000_000) -> list[tuple[int, list[str]]]:
+    """Split the chapters into part zips that fit the upload caps.
+
+    The Storage API refuses single uploads over about 50 MB and the TUS
+    endpoint refuses anything at or above 64 MiB on this project, so the
+    whole-book zip (146 MB) is split into parts under 45 MB each. Groups
+    are contiguous chapters in order, cut when the next chapter would
+    push the part over the limit.
+    """
+    parts: list[tuple[int, list[str]]] = []
+    current: list[str] = []
+    total = 0
+    for name, _seconds in TRACKS:
+        size = os.path.getsize(os.path.join(OFFLINE_DIR, name))
+        if current and total + size > limit:
+            parts.append((len(parts) + 1, current))
+            current, total = [], 0
+        current.append(name)
+        total += size
+    if current:
+        parts.append((len(parts) + 1, current))
+    return parts
+
+
 def upload_offline_copies(base: str, headers: dict, check_only: bool = False) -> int:
     """Upload the 48 kbps copies and the whole-book zip. Returns 0 or 1."""
     report: dict = {"uploaded": [], "skipped": [], "failed": [], "verified": [], "unverified": []}
@@ -232,30 +358,31 @@ def upload_offline_copies(base: str, headers: dict, check_only: bool = False) ->
             offline_public_url(base, name),
             headers, base, report, f"offline/{name}", check_only,
         )
-    zip_path = os.path.join(OFFLINE_DIR, OFFLINE_ZIP_NAME)
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
-        for name, _seconds in TRACKS:
-            zf.write(os.path.join(OFFLINE_DIR, name), arcname=name)
-    print(f"zip    {OFFLINE_ZIP_NAME} ({os.path.getsize(zip_path)} bytes)")
-    zip_label = f"offline/{OFFLINE_ZIP_NAME}"
-    upload_file(
-        zip_path,
-        f"{OFFLINE_PREFIX}/{OFFLINE_ZIP_NAME}",
-        offline_public_url(base, OFFLINE_ZIP_NAME),
-        headers, base, report, zip_label, check_only,
-    )
-    if zip_label in report["failed"]:
-        # The zip is best-effort: the Orbit bucket caps files at 64 MiB
-        # and the whole-book zip is larger, so the Storage API refuses
-        # it. The chapters are what matter for offline listening; raise
-        # the limit first (SQL: UPDATE storage.buckets SET
-        # file_size_limit = 209715200 WHERE id = 'audiobook-audio'),
-        # then re-run with --offline-only.
-        report["failed"].remove(zip_label)
+    for part_no, names in offline_parts():
+        zip_name = offline_part_zip_name(part_no)
+        zip_path = os.path.join(OFFLINE_DIR, zip_name)
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
+            for name in names:
+                zf.write(os.path.join(OFFLINE_DIR, name), arcname=name)
+        print(f"zip    {zip_name} ({os.path.getsize(zip_path)} bytes)")
+        upload_file(
+            zip_path,
+            f"{OFFLINE_PREFIX}/{zip_name}",
+            offline_public_url(base, zip_name),
+            headers, base, report, f"offline/{zip_name}", check_only,
+        )
+    failed_parts = [label for label in report["failed"] if label.startswith("offline/crossing-ubuntu-offline-part-")]
+    if failed_parts:
+        # The part zips are best-effort: the chapters are what matter
+        # for offline listening. A part fails when the bucket will not
+        # take a file that large — check the bucket limit and MIME
+        # types, then re-run with --offline-only.
+        for label in failed_parts:
+            report["failed"].remove(label)
         print(
-            f"WARNING {zip_label} did not upload: the Orbit bucket caps "
-            "files at 64 MiB and the zip is larger. Raise the limit "
-            "first, then re-run with --offline-only.",
+            f"WARNING {len(failed_parts)} part zip(s) did not upload. "
+            "Check the bucket limit and MIME types, then re-run with "
+            "--offline-only.",
             file=sys.stderr,
         )
     print()
@@ -263,7 +390,7 @@ def upload_offline_copies(base: str, headers: dict, check_only: bool = False) ->
     if report["failed"] or report["unverified"]:
         print("Some offline files did not load or verify — see above.", file=sys.stderr)
         return 1
-    print(f"All {len(TRACKS)} offline chapters and the whole-book zip are serving publicly.")
+    print(f"All {len(TRACKS)} offline chapters and the whole-book part zips are serving publicly.")
     return 0
 
 

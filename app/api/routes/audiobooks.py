@@ -7,6 +7,7 @@ from app.api.deps import get_current_user, supabase
 from app.core.config import settings
 from app.core.security import AuthenticatedUser
 from app.services.storage import (
+    public_audiobook_download_part_url,
     public_audiobook_offline_url,
     public_audiobook_url,
     public_storage_url,
@@ -55,6 +56,21 @@ async def _published_story_and_audiobook(slug: str):
     return story, books[0]
 
 
+# The whole-book offline download is split into part zips, each under
+# 45 MB, because the Storage API refuses single uploads over about
+# 50 MB and the TUS endpoint on this project refuses anything at or
+# above 64 MiB — a single 146 MB zip cannot be stored in this bucket.
+# These are Crossing Ubuntu's parts, cut by cumulative chapter size in
+# scripts/upload_crossing_ubuntu_audio.py; keep them in sync with the
+# upload split.
+DOWNLOAD_PARTS = [
+    (1, "Part 1 · Foreword to Bonzo"),
+    (2, "Part 2 · The Cabal to Meeting of Gods"),
+    (3, "Part 3 · King Maker to Allies Part I"),
+    (4, "Part 4 · Allies Part II to Afterword"),
+]
+
+
 @router.get("/stories/{slug}/audiobook")
 async def get_story_audiobook(
     slug: str = Path(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=100),
@@ -89,14 +105,18 @@ async def get_story_audiobook(
         "audiobook": {
             **book,
             "cover_url": cover_url,
-            # The whole-book zip is not uploaded yet: the Orbit bucket caps
-            # files at 64 MiB and the zip is 146 MB, so the Storage API
-            # refuses it. The per-chapter downloads work. Once the bucket
-            # limit is raised (SQL: UPDATE storage.buckets SET
-            # file_size_limit = 209715200 WHERE id = 'audiobook-audio')
-            # and the zip is uploaded, return
-            # public_audiobook_download_all_url(slug) here instead.
-            "download_all_url": None,
+            "download_parts": (
+                [
+                    {
+                        "part": part_no,
+                        "label": label,
+                        "url": public_audiobook_download_part_url(slug, part_no),
+                    }
+                    for part_no, label in DOWNLOAD_PARTS
+                ]
+                if slug == "crossing-ubuntu"
+                else []
+            ),
         },
         "chapters": [
             {

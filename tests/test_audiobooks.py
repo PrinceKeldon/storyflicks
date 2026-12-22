@@ -8,7 +8,7 @@ from app.api.routes import audiobooks, stories
 from app.core.config import settings
 from app.core.security import AuthenticatedUser
 from app.services.storage import (
-    public_audiobook_download_all_url,
+    public_audiobook_download_part_url,
     public_audiobook_offline_url,
     public_audiobook_url,
 )
@@ -90,10 +90,16 @@ class AudiobookEndpointTests(unittest.IsolatedAsyncioTestCase):
                 "/storage/v1/object/public/audiobook-audio/crossing-ubuntu/offline/01_Chapter.mp3"
             )
         )
-        # No whole-book zip yet: the Orbit bucket caps files at 64 MiB and
-        # the zip is 146 MB, so the route returns no whole-book link until
-        # the bucket limit is raised and the zip is uploaded.
-        self.assertIsNone(result["audiobook"]["download_all_url"])
+        # The whole-book download is split into part zips, each under
+        # 45 MB, because the Storage API refuses larger single uploads.
+        parts = result["audiobook"]["download_parts"]
+        self.assertEqual(len(parts), 4)
+        self.assertEqual(parts[0]["label"], "Part 1 · Foreword to Bonzo")
+        self.assertTrue(
+            parts[0]["url"].endswith(
+                "/storage/v1/object/public/audiobook-audio/crossing-ubuntu/offline/crossing-ubuntu-offline-part-1.zip"
+            )
+        )
         self.assertEqual(result["story"]["slug"], "crossing-ubuntu")
 
     async def test_audiobook_endpoint_is_unavailable_without_orbit_configured(self):
@@ -251,19 +257,19 @@ class AudiobookStorageTests(unittest.TestCase):
     def test_offline_url_is_none_when_orbit_is_not_configured(self):
         with patch.object(settings, "orbit_supabase_url", ""):
             self.assertIsNone(public_audiobook_offline_url("crossing-ubuntu/01_Chapter.mp3"))
-            self.assertIsNone(public_audiobook_download_all_url("crossing-ubuntu"))
+            self.assertIsNone(public_audiobook_download_part_url("crossing-ubuntu", 1))
 
     def test_offline_url_is_none_for_a_missing_path(self):
         with patch.object(settings, "orbit_supabase_url", ORBIT_URL):
             self.assertIsNone(public_audiobook_offline_url(None))
 
-    def test_download_all_url_points_at_the_whole_book_zip(self):
+    def test_download_part_url_points_at_the_part_zip(self):
         with patch.object(settings, "orbit_supabase_url", ORBIT_URL):
-            url = public_audiobook_download_all_url("crossing-ubuntu")
+            url = public_audiobook_download_part_url("crossing-ubuntu", 2)
         assert url is not None
         self.assertTrue(url.startswith(ORBIT_URL))
         self.assertIn(
-            "/audiobook-audio/crossing-ubuntu/offline/crossing-ubuntu-offline.zip", url
+            "/audiobook-audio/crossing-ubuntu/offline/crossing-ubuntu-offline-part-2.zip", url
         )
 
 

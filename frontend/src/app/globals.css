@@ -2519,10 +2519,13 @@ body:has(.orbit-dock-minimised){padding-bottom:60px}
 .orbit-dock-track-progress{position:absolute;left:0;bottom:0;height:2px;background:var(--mint)}
 .orbit-tracklist li{position:relative}
 .orbit-track-progress{position:absolute;left:0;bottom:-1px;height:2px;background:var(--mint)}
-.orbit-download-all{display:inline-block;margin-top:16px;font:14px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1px;color:var(--mint);text-decoration:underline;text-underline-offset:3px}
-.orbit-download-note{margin:6px 0 0;font:13px var(--font-dm-mono), 'DM Mono',monospace;color:var(--muted)}
+.orbit-download-heading{margin:18px 0 8px;font:14px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1px;color:var(--text)}
+.orbit-download-parts{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:center}
+.orbit-download-part{font:14px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1px;color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+.orbit-download-note{margin:8px 0 0;font:13px var(--font-dm-mono), 'DM Mono',monospace;color:var(--muted)}
 .orbit-track-download{flex:none;color:var(--muted);text-decoration:none;font-size:16px;line-height:1;padding:4px}
 .orbit-track-download:hover{color:var(--mint)}
+.orbit-dock-chapters-downloads{display:flex;flex-wrap:wrap;gap:6px 14px}
 .orbit-dock-chapters-download{font:12px var(--font-dm-mono), 'DM Mono',monospace;letter-spacing:1px;color:var(--mint);white-space:nowrap;text-decoration:none}
 .orbit-dock-chapters-download:hover{text-decoration:underline}
 
