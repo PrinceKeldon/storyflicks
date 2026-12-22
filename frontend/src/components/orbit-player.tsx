@@ -264,6 +264,9 @@ export function OrbitPlayerSection({ audiobook }: { audiobook: AudiobookResponse
               </button>
               <span className="orbit-track-title">{track.title}</span>
               <span className="orbit-track-duration">{formatClock(track.durationSeconds)}</span>
+              {active && (
+                <span className="orbit-track-progress" style={{ width: `${chapterProgress * 100}%` }} />
+              )}
             </li>
           );
         })}
@@ -288,6 +291,17 @@ export function OrbitDock() {
   const overall = state.queue
     ? orbitOverallProgress(state.queue, state.currentIndex, state.currentTime)
     : 0;
+  const totalDuration = state.queue
+    ? state.queue.tracks.reduce((sum, queueTrack) => sum + (queueTrack.durationSeconds || 0), 0)
+    : 0;
+  const overallElapsed = overall * totalDuration;
+  const [chaptersOpen, setChaptersOpen] = useState(false);
+  const activeRowRef = useRef<HTMLLIElement | null>(null);
+
+  // Opening the chapter list jumps to the chapter now playing.
+  useEffect(() => {
+    if (chaptersOpen) activeRowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [chaptersOpen]);
 
   async function flushProgress() {
     const pending = pendingRef.current;
@@ -361,6 +375,67 @@ export function OrbitDock() {
       aria-label="Orbit player"
     >
       <div className="orbit-dock-progress" style={{ width: `${overall * 100}%` }} />
+      {chaptersOpen && (
+        <div className="orbit-dock-chapters" role="region" aria-label="Chapters">
+          <div className="orbit-dock-chapters-inner">
+            <div className="orbit-dock-chapters-head">
+              <p className="orbit-dock-chapters-title">{state.queue.title}</p>
+              <p className="orbit-dock-chapters-meta">
+                {state.queue.tracks.length} CHAPTERS · {formatClock(totalDuration).toUpperCase()}
+              </p>
+              <button
+                type="button"
+                className="orbit-dock-chapters-close"
+                onClick={() => setChaptersOpen(false)}
+                aria-label="Close chapters"
+              >
+                ✕
+              </button>
+            </div>
+            <div
+              className="orbit-dock-overall"
+              role="progressbar"
+              aria-label="Overall listening progress"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(totalDuration)}
+              aria-valuenow={Math.floor(overallElapsed)}
+            >
+              <span className="orbit-dock-overall-fill" style={{ width: `${overall * 100}%` }} />
+            </div>
+            <p className="orbit-dock-overall-times">
+              <span>{formatClock(overallElapsed)} listened</span>
+              <span>{formatClock(totalDuration)} in total</span>
+            </p>
+            <ol className="orbit-dock-tracklist">
+              {state.queue.tracks.map((queueTrack, index) => {
+                const active = index === state.currentIndex;
+                return (
+                  <li
+                    key={queueTrack.id}
+                    ref={active ? activeRowRef : undefined}
+                    className={active ? "orbit-dock-track-active" : undefined}
+                  >
+                    <button
+                      type="button"
+                      className="orbit-dock-track-row"
+                      onClick={() => actions.playTrack(index)}
+                      aria-label={active && state.isPlaying ? `Pause ${queueTrack.title}` : `Play ${queueTrack.title}`}
+                    >
+                      <span className="orbit-dock-track-number">{String(queueTrack.position).padStart(2, "0")}</span>
+                      <span className="orbit-dock-track-play">{active && state.isPlaying ? "❚❚" : "▶"}</span>
+                      <span className="orbit-dock-track-title">{queueTrack.title}</span>
+                      <span className="orbit-dock-track-duration">{formatClock(queueTrack.durationSeconds)}</span>
+                    </button>
+                    {active && (
+                      <span className="orbit-dock-track-progress" style={{ width: `${chapterProgress * 100}%` }} />
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </div>
+      )}
       <div className="orbit-dock-inner">
         <span className="orbit-dock-wordmark">ORBIT PLAYER</span>
         <OrbitCoverDisc
@@ -402,6 +477,17 @@ export function OrbitDock() {
             aria-label="Next chapter"
           >
             ›
+          </button>
+        )}
+        {!state.minimised && (
+          <button
+            type="button"
+            className="orbit-dock-round"
+            onClick={() => setChaptersOpen(!chaptersOpen)}
+            aria-label={chaptersOpen ? "Hide chapters" : "Show chapters"}
+            aria-expanded={chaptersOpen}
+          >
+            ☰
           </button>
         )}
         <button
