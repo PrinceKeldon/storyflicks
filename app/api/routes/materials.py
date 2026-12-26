@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from app.api.deps import get_current_user, supabase
 from app.core.security import AuthenticatedUser
+from app.services.reading_sequence import get_reading_sequence, neighbours
 
 router=APIRouter()
 SectionType=Literal["dedication","foreword","preface","author_note","prologue","epilogue","afterword","acknowledgements","about_author","further_reading","other"]
@@ -79,8 +80,12 @@ async def restore_material(story_id:UUID,material_id:UUID,user:AuthenticatedUser
 
 @router.get("/stories/{slug}/materials/{material_id}")
 async def read_material(slug:str,material_id:UUID):
- stories=await supabase.admin_get("stories",{"select":"id,slug,title,publication_status","slug":f"eq.{slug}","publication_status":"eq.published","limit":"1"})
+ stories=await supabase.admin_get("stories",{"select":"id,slug,title,publication_status,completion_status,section_label,section_label_plural","slug":f"eq.{slug}","publication_status":"eq.published","limit":"1"})
  if not stories: raise HTTPException(404,"Story not found.")
  rows=await supabase.admin_get("story_material_sections",{"select":"id,title,section_type,placement,content","id":f"eq.{material_id}","story_id":f"eq.{stories[0]['id']}","publication_status":"eq.published","is_visible":"eq.true","deleted_at":"is.null","limit":"1"})
  if not rows: raise HTTPException(404,"Story material not found.")
- return {"story":stories[0],"material":rows[0]}
+ # Materials are public, so navigation needs no access check: the reader
+ # follows the same ordered sequence as the story page.
+ sequence=await get_reading_sequence(supabase,stories[0]["id"])
+ previous_item,next_item=neighbours(sequence,"material",material_id)
+ return {"story":stories[0],"material":rows[0],"next_item":next_item,"previous_item":previous_item}
