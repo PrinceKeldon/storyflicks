@@ -128,7 +128,7 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
       </section>
       {frontMatter.length>0&&<section className="episode-guide sf-reader-material-guide"><div className="section-heading"><div><p className="eyebrow">BEFORE THE STORY</p><h2>Opening pages<span>.</span></h2></div><span className="guide-count">{frontMatter.length} SECTIONS</span></div><div className="episode-list">{frontMatter.map(item=><Link href={`/stories/${slug}/material/${item.id}`} className="episode-row chapter-guide-row" key={item.id}><span className="episode-number">·</span><div className="episode-copy"><h3>{item.title}</h3></div><span className="episode-arrow">↗</span></Link>)}</div></section>}
       <section className="episode-guide" id="episodes">
-        <div className="section-heading"><div><p className="eyebrow">THE STORY SO FAR</p><h2>{sectionLabelPlural} guide<span>.</span></h2></div><span className="guide-count">{episodes.length} PUBLISHED</span></div>
+        <div className="section-heading"><div><h2>{sectionLabelPlural} guide<span>.</span></h2></div><span className="guide-count">{episodes.length} PUBLISHED</span></div>
         <div className="episode-list">
           {episodes.map((episode) => (
             episode.id ? (
