@@ -1,5 +1,6 @@
 "use client";
 import { failureMessage } from "@/lib/api-client";
+import { readingNavHref, type ReadingNavItem } from "@/lib/reading-nav";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -15,7 +16,7 @@ type Reaction = {
   selected_by_me: boolean;
 };
 type OwnReview = { id: string; headline: string | null; body: string; visibility: "public" | "private"; status: string; submitted_at?: string | null };
-type NextEpisode = { id: string; title: string; sequence_number: number; publication_status: string; unlocked: boolean; grant_reason?: string | null };
+type NextEpisode = { id: string; title: string; sequence_number: number; publication_status: string; unlocked: boolean; grant_reason?: string | null; kind?: "episode" | "material"; section_type?: string; placement?: string };
 type ReviewRoomPayload = {
   story: { id: string; slug: string; title: string; section_label?: string; section_label_plural?: string };
   episode: { id: string; title: string; sequence_number: number };
@@ -26,7 +27,7 @@ type ReviewRoomPayload = {
   my_review: OwnReview | null;
   next_episode: NextEpisode | null;
 };
-type UnlockPayload = { qualified?: boolean; already_qualified?: boolean; unlock?: { granted?: boolean; newly_granted?: boolean; next_episode?: { id: string; title: string; publication_status: string; access_status: string } | null } | null };
+type UnlockPayload = { qualified?: boolean; already_qualified?: boolean; unlock?: { granted?: boolean; newly_granted?: boolean; next_episode?: { id: string; title: string; publication_status: string; access_status: string; kind?: "episode" | "material"; sequence_number?: number; section_type?: string; placement?: string } | null } | null };
 
 const categoryLabels: Record<string, string> = {
   positive: "Loved it",
@@ -39,7 +40,7 @@ const categoryLabels: Record<string, string> = {
   critical: "Not for me",
 };
 
-type ReactionPanelProps = { slug: string; episodeId: string; presentation?: "page" | "modal"; onClose?: () => void; onUnlocked?: (episodeId: string) => void };
+type ReactionPanelProps = { slug: string; episodeId: string; presentation?: "page" | "modal"; onClose?: () => void; onUnlocked?: (next: ReadingNavItem) => void };
 
 export default function ReactionPanel({ slug, episodeId, presentation = "page", onClose, onUnlocked }: ReactionPanelProps) {
   const [data, setData] = useState<ReviewRoomPayload | null>(null);
@@ -109,9 +110,12 @@ export default function ReactionPanel({ slug, episodeId, presentation = "page", 
         setUnlock({
           id: unlocked.id,
           title: unlocked.title,
-          sequence_number: 0,
+          sequence_number: unlocked.sequence_number ?? 0,
           publication_status: unlocked.publication_status,
           unlocked: true,
+          kind: unlocked.kind,
+          section_type: unlocked.section_type,
+          placement: unlocked.placement,
         });
       }
       setData((current) => current ? {
@@ -132,7 +136,14 @@ export default function ReactionPanel({ slug, episodeId, presentation = "page", 
           ? `Review published. Your public review is now visible in the ${sectionLabel} ${data.episode.sequence_number} Review Room.`
           : "Private review saved. Only you can see it; it will not appear in the public Review Room.");
       if (presentation === "modal") {
-        if (unlocked?.publication_status === "published") onUnlocked?.(unlocked.id);
+        if (unlocked?.publication_status === "published") onUnlocked?.({
+          id: unlocked.id,
+          title: unlocked.title,
+          sequence_number: unlocked.sequence_number ?? null,
+          kind: unlocked.kind,
+          section_type: unlocked.section_type,
+          placement: unlocked.placement,
+        });
         else onClose?.();
       }
     } catch (cause) {
@@ -169,7 +180,7 @@ export default function ReactionPanel({ slug, episodeId, presentation = "page", 
         {presentation === "modal" && data.has_qualified && data.next_episode?.unlocked && data.next_episode.publication_status === "published" && (
           <div className="contribution-action-row contribution-continue-row">
             <p>Your next {sectionLabel.toLowerCase()} is ready. You can continue now, or leave an optional response below.</p>
-            <button className="primary-button" type="button" onClick={() => onUnlocked?.(data.next_episode!.id)}>Continue to next {sectionLabel.toLowerCase()} <span>→</span></button>
+            <button className="primary-button" type="button" onClick={() => onUnlocked?.(data.next_episode!)}>Continue to next {sectionLabel.toLowerCase()} <span>→</span></button>
           </div>
         )}
         {notice && <p className="contribution-notice contribution-notice-prominent" role="status">{notice}</p>}
@@ -217,8 +228,8 @@ export default function ReactionPanel({ slug, episodeId, presentation = "page", 
           <p className="eyebrow">YOU’VE DONE YOUR PART</p>
           <h2>{unlock ? `Your next ${sectionLabel.toLowerCase()} is unlocked.` : data.next_episode ? "Your contribution is recorded." : "You’re all caught up."}</h2>
           {unlock ? <>
-            <p><strong>{unlock.title}</strong> is now in your library{unlock.publication_status !== "published" ? " and will be ready when it is published" : ""}.</p>
-            {unlock.publication_status === "published" && <Link className="primary-button" href={`/stories/${slug}/read/${unlock.id}`}>Read next {sectionLabel.toLowerCase()} <span>↗</span></Link>}
+            {unlock.kind === "material" ? <p><strong>{unlock.title}</strong> is ready to read.</p> : <p><strong>{unlock.title}</strong> is now in your library{unlock.publication_status !== "published" ? " and will be ready when it is published" : ""}.</p>}
+            {unlock.publication_status === "published" && <Link className="primary-button" href={readingNavHref(slug, unlock)}>Read next {sectionLabel.toLowerCase()} <span>↗</span></Link>}
             {unlock.publication_status !== "published" && <p className="unlock-waiting">We’ll keep your access ready. Come back when the {sectionLabel.toLowerCase()} is released.</p>}
           </> : data.next_episode ? <p>Your contribution is saved. If the next {sectionLabel.toLowerCase()} has not opened yet, your access will be ready when it is published.</p> : <p>Your response is recorded. There isn’t another {sectionLabelPlural.toLowerCase()} available just yet.</p>}
         </section>}

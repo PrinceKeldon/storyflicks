@@ -489,10 +489,10 @@ export default function ReadingRoom({
             episodeId={accessGate.previous_episode.id}
             presentation="modal"
             onClose={() => setShowContribution(false)}
-            onUnlocked={(nextEpisodeId) => {
+            onUnlocked={(next) => {
               setShowContribution(false);
               setIsTransitioning(true);
-              router.replace(`/stories/${slug}/read/${nextEpisodeId}`);
+              router.replace(readingNavHref(slug, next));
             }}
           />
         </div>
@@ -628,10 +628,10 @@ export default function ReadingRoom({
             episodeId={payload.episode.id}
             presentation="modal"
             onClose={() => setShowContribution(false)}
-            onUnlocked={(nextEpisodeId) => {
+            onUnlocked={(next) => {
               setShowContribution(false);
               setIsTransitioning(true);
-              router.replace(`/stories/${slug}/read/${nextEpisodeId}`);
+              router.replace(readingNavHref(slug, next));
             }}
           />
         </div>
