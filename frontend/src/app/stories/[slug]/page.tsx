@@ -51,6 +51,16 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
   // The spoken edition is optional: a missing or failing audiobook fetch
   // never takes the story page down.
   const audiobook = await getAudiobook(slug).catch(() => null);
+  // Back matter folds into the chapters guide (the Epilogue is chapter
+  // episodes.length + 1 — part of the story; the Afterword is author
+  // notes, unnumbered). Materials arrive in API order; sort by position
+  // so the Epilogue always precedes the Afterword.
+  const frontMatter = (result?.materials || []).filter(item => item.placement === "front_matter");
+  const backMatter = (result?.materials || [])
+    .filter(item => item.placement === "back_matter")
+    .sort((a, b) => a.position - b.position);
+  const epilogue = backMatter.find(item => item.section_type === "epilogue");
+  const chapterCount = episodes.length + (epilogue ? 1 : 0);
   const structuredData = {
     "@context": "https://schema.org",
     "@type": story.content_format === "series" ? "CreativeWorkSeries" : "Book",
@@ -60,7 +70,7 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
     ...(shortText(story.synopsis || story.tagline, 500) ? { description: shortText(story.synopsis || story.tagline, 500) } : {}),
     ...(story.genres?.length ? { genre: story.genres } : {}),
     ...(story.cover_url ? { image: story.cover_url } : {}),
-    ...(episodes.length ? { hasPart: episodes.map((episode) => ({ "@type": "CreativeWork", name: episode.title, url: `${SITE_URL}/stories/${encodeURIComponent(slug)}#episode-${episode.id}`, ...(episode.synopsis ? { description: shortText(episode.synopsis, 300) } : {}), datePublished: episode.published_at })) } : {}),
+    ...(episodes.length ? { hasPart: [...episodes.map((episode) => ({ "@type": "CreativeWork", name: episode.title, url: `${SITE_URL}/stories/${encodeURIComponent(slug)}#episode-${episode.id}`, ...(episode.synopsis ? { description: shortText(episode.synopsis, 300) } : {}), datePublished: episode.published_at })), ...(epilogue ? [{ "@type": "CreativeWork", name: epilogue.title, url: `${SITE_URL}/stories/${encodeURIComponent(slug)}#material-${epilogue.id}` }] : [])] } : {}),
   };
   // Schema.org Audiobook for the spoken edition, when the story has one.
   const audiobookData = audiobook
@@ -91,8 +101,6 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
   const sectionLabel = story.section_label || "Episode";
   const sectionLabelPlural = story?.section_label_plural || "Episodes";
   const isChapterGuide = sectionLabel.trim().toLowerCase() === "chapter";
-  const frontMatter = (result?.materials || []).filter(item => item.placement === "front_matter");
-  const backMatter = (result?.materials || []).filter(item => item.placement === "back_matter");
   const preferredGenreOrder = ["drama", "forbidden romance", "psychological drama", "mystery & suspense"];
   const displayedGenres = [...(story?.genres || [])].sort((a, b) => {
     const aIndex = preferredGenreOrder.indexOf(a.trim().toLowerCase());
@@ -118,7 +126,7 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
           {story?.author_name && <p className="story-author-byline">By {story.author_name}</p>}
           {story.tagline && <p className="story-tagline">{story.tagline}</p>}
           <p className="story-synopsis">{story.synopsis || "Story details are coming soon."}</p>
-          <div className="story-facts"><span>{episodes.length} PUBLISHED {sectionLabelPlural.toUpperCase()}</span><span>{(story?.completion_status || "ongoing").toUpperCase()}</span><span>{story?.first_episode_free === false ? "ACCESS REQUIRED" : "FREE READING · UNLOCK THE NEXT EPISODE WITH YOUR REACTION"}</span></div>
+          <div className="story-facts"><span>{chapterCount} PUBLISHED {sectionLabelPlural.toUpperCase()}</span><span>{(story?.completion_status || "ongoing").toUpperCase()}</span><span>{story?.first_episode_free === false ? "ACCESS REQUIRED" : "FREE READING · UNLOCK THE NEXT EPISODE WITH YOUR REACTION"}</span></div>
           {displayedGenres.length ? <p className="story-genres">{displayedGenres.join(" · ")}</p> : null}
           {audiobook && <AudiobookBadge slug={slug} audiobook={audiobook} />}
           <div className="story-primary-actions">{episodes[0]?.id && <Link href={`/stories/${slug}/read/${episodes[0].id}`} className="primary-button">Read first {sectionLabel.toLowerCase()} <span>→</span></Link>}<a href="#episodes" className={episodes[0]?.id ? "outline-button" : "primary-button"}>Explore {sectionLabelPlural.toLowerCase()} <span>↓</span></a>{story?.id && <BookmarkButton storyId={story.id} slug={slug} />}</div>
@@ -128,7 +136,7 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
       </section>
       {frontMatter.length>0&&<section className="episode-guide sf-reader-material-guide"><div className="section-heading"><div><p className="eyebrow">BEFORE THE STORY</p><h2>Opening pages<span>.</span></h2></div><span className="guide-count">{frontMatter.length} SECTIONS</span></div><div className="episode-list">{frontMatter.map(item=><Link href={`/stories/${slug}/material/${item.id}`} className="episode-row chapter-guide-row" key={item.id}><span className="episode-number">·</span><div className="episode-copy"><h3>{item.title}</h3></div><span className="episode-arrow">↗</span></Link>)}</div></section>}
       <section className="episode-guide" id="episodes">
-        <div className="section-heading"><div><h2>{sectionLabelPlural} guide<span>.</span></h2></div><span className="guide-count">{episodes.length} PUBLISHED</span></div>
+        <div className="section-heading"><div><h2>{sectionLabelPlural} guide<span>.</span></h2></div><span className="guide-count">{episodes.length + backMatter.length} PUBLISHED</span></div>
         <div className="episode-list">
           {episodes.map((episode) => (
             episode.id ? (
@@ -147,11 +155,20 @@ export default async function StoryDetailPage({ params }: { params: Promise<{ sl
               </article>
             )
           ))}
+          {backMatter.map((item) => {
+            const isEpilogue = item.section_type === "epilogue";
+            return (
+              <Link href={`/stories/${slug}/material/${item.id}`} className="episode-row chapter-guide-row" key={item.id} id={`material-${item.id}`}>
+                <span className="episode-number">{isEpilogue ? String(episodes.length + 1).padStart(2, "0") : "·"}</span>
+                <div className="episode-copy"><h3>{item.title}</h3></div>
+                <span className="episode-arrow">↗</span>
+              </Link>
+            );
+          })}
         </div>
         <p className="episode-note">{story?.completion_status === "completed" ? "This story is complete. Enjoy the full journey." : `More ${sectionLabelPlural.toLowerCase()} are in the works. Follow the story as it unfolds.`}</p>
       </section>
       {audiobook && <OrbitPlayerSection audiobook={audiobook} />}
-      {backMatter.length>0&&<section className="episode-guide sf-reader-material-guide"><div className="section-heading"><div><p className="eyebrow">AFTER THE STORY</p><h2>Closing pages<span>.</span></h2></div><span className="guide-count">{backMatter.length} SECTIONS</span></div><div className="episode-list">{backMatter.map(item=><Link href={`/stories/${slug}/material/${item.id}`} className="episode-row chapter-guide-row" key={item.id}><span className="episode-number">·</span><div className="episode-copy"><h3>{item.title}</h3></div><span className="episode-arrow">↗</span></Link>)}</div></section>}
       <footer className="footer"><Link className="wordmark" href="/">STORY<span>FLICKS</span><i>.</i></Link><p>Stories worth staying for.</p><span>© {new Date().getFullYear()} STORYFLICKS</span><LegalLinks /></footer>
     </main>
   );
