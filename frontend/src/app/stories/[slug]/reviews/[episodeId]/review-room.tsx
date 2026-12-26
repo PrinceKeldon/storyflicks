@@ -1,5 +1,6 @@
 "use client";
 import { failureMessage } from "@/lib/api-client";
+import { readingNavDisplay, readingNavHref, type ReadingNavItem } from "@/lib/reading-nav";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -25,6 +26,7 @@ type AvailableEpisode = { id: string; title: string; sequence_number: number };
 type Payload = {
   story: { id: string; slug: string; title: string; section_label?: string; section_label_plural?: string };
   episode: { id: string; title: string; sequence_number: number };
+  next_episode: (ReadingNavItem & { publication_status?: string; unlocked?: boolean }) | null;
   reaction_summary: Reaction[];
   reviews: Review[];
   review_count: number;
@@ -230,7 +232,7 @@ export default function ReviewRoom({ slug, episodeId }: { slug: string; episodeI
           )}
         </section>
         {error && <p className="review-room-error" role="alert">{error}</p>}
-        <div className="review-room-bottom"><Link href={`/stories/${slug}`}>← Back to story</Link><Link href={`/stories/${slug}/react/${episodeId}`}>Share your take ↗</Link></div>
+        <div className="review-room-bottom"><Link href={`/stories/${slug}`}>← Back to story</Link>{data.next_episode && <Link href={readingNavHref(slug, data.next_episode)}>Continue to {readingNavDisplay(data.next_episode, data.story.section_label || "Episode")} <span>→</span></Link>}<Link href={`/stories/${slug}/react/${episodeId}`}>Share your take ↗</Link></div>
       </section>
       <footer className="reader-footer"><span>STORYFLICKS</span><span>Stories worth staying for.</span><span>© 2026</span></footer>
     </main>

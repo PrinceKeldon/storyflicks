@@ -378,6 +378,31 @@ async def save_reading_progress(
     )
 
 
+async def augment_unlock_with_material_next(result, episode, story):
+    """Offer the next material as a contribution unlock's next item.
+
+    The contribution RPC only knows episodes: when it finds no next
+    episode it returns next_episode null. If the reading sequence
+    continues with a material (e.g. the Epilogue as chapter 26), name
+    that as what to read next instead. Materials are public, so there
+    is no entitlement to grant — the RPC's job is already done.
+    """
+    if not isinstance(result, dict):
+        return result
+    unlock = result.get("unlock")
+    if not isinstance(unlock, dict) or unlock.get("next_episode") is not None:
+        return result
+    sequence = await get_reading_sequence(supabase, story["id"])
+    _, next_item = neighbours(sequence, "episode", episode["id"])
+    if next_item is not None and next_item["kind"] == "material":
+        unlock["next_episode"] = {
+            **next_item,
+            "publication_status": "published",
+            "access_status": "unlocked",
+        }
+    return result
+
+
 @router.post("/episodes/{episode_id}/reactions")
 async def submit_reactions(
     episode_id: UUID,
@@ -392,7 +417,7 @@ async def submit_reactions(
             detail="You cannot contribute to an episode you cannot access.",
         )
 
-    return await supabase.user_rpc(
+    result = await supabase.user_rpc(
         "submit_episode_reactions",
         {
             "p_episode_id": str(episode_id),
@@ -400,6 +425,7 @@ async def submit_reactions(
         },
         user.access_token,
     )
+    return await augment_unlock_with_material_next(result, episode, story)
 
 
 @router.post("/episodes/{episode_id}/reviews")
@@ -422,7 +448,7 @@ async def submit_review(
             detail="Review text cannot be empty.",
         )
 
-    return await supabase.user_rpc(
+    result = await supabase.user_rpc(
         "submit_episode_review",
         {
             "p_episode_id": str(episode_id),
@@ -432,6 +458,7 @@ async def submit_review(
         },
         user.access_token,
     )
+    return await augment_unlock_with_material_next(result, episode, story)
 
 
 
@@ -717,35 +744,38 @@ async def get_review_room(
         },
     )
 
-    next_episodes = await supabase.admin_get(
-        "episodes",
-        {
-            "select": "id,title,sequence_number,publication_status",
-            "story_id": f"eq.{episode['story_id']}",
-            "sequence_number": f"gt.{episode['sequence_number']}",
-            "publication_status": "neq.withdrawn",
-            "order": "sequence_number.asc",
-            "limit": "1",
-        },
-    )
+    # Next follows the same reading sequence as the reader: front matter,
+    # chapters, back matter. A following episode keeps the entitlement
+    # check; a following material (e.g. the Epilogue as chapter 26) is
+    # public, so it needs no unlock.
+    sequence = await get_reading_sequence(supabase, story["id"])
+    _, next_item = neighbours(sequence, "episode", episode_id)
 
     next_episode = None
-    if next_episodes:
-        next_item = next_episodes[0]
-        next_entitlements = await supabase.admin_get(
-            "episode_entitlements",
-            {
-                "select": "id,grant_reason,granted_at",
-                "user_id": f"eq.{user.id}",
-                "episode_id": f"eq.{next_item['id']}",
-                "limit": "1",
-            },
-        )
-        next_episode = {
-            **next_item,
-            "unlocked": bool(next_entitlements),
-            "grant_reason": next_entitlements[0]["grant_reason"] if next_entitlements else None,
-        }
+    if next_item is not None:
+        if next_item["kind"] == "episode":
+            next_entitlements = await supabase.admin_get(
+                "episode_entitlements",
+                {
+                    "select": "id,grant_reason,granted_at",
+                    "user_id": f"eq.{user.id}",
+                    "episode_id": f"eq.{next_item['id']}",
+                    "limit": "1",
+                },
+            )
+            next_episode = {
+                **next_item,
+                "publication_status": "published",
+                "unlocked": bool(next_entitlements),
+                "grant_reason": next_entitlements[0]["grant_reason"] if next_entitlements else None,
+            }
+        else:
+            next_episode = {
+                **next_item,
+                "publication_status": "published",
+                "unlocked": True,
+                "grant_reason": None,
+            }
 
     return {
         "story": {
