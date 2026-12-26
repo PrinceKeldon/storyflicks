@@ -25,13 +25,15 @@ class FakeSupabase:
 
     Returns empty rows for every discussion query; serves the episode and
     material rows for the reading sequence, entitlement rows for the ids
-    in ``entitled``, and a preset result for ``user_rpc``.
+    in ``entitled``, participation rows for the ids in ``participated``,
+    and a preset result for ``user_rpc``.
     """
 
-    def __init__(self, eps, mats, entitled=None, rpc_result=None):
+    def __init__(self, eps, mats, entitled=None, rpc_result=None, participated=None):
         self.eps = eps
         self.mats = mats
         self.entitled = set(entitled or [])
+        self.participated = set(participated or [])
         self.rpc_result = rpc_result
 
     async def admin_get(self, table, params=None):
@@ -45,6 +47,11 @@ class FakeSupabase:
                 if eid in self.entitled:
                     return [{"id": "ent1", "grant_reason": "reader_contribution",
                              "granted_at": "2026-01-01T00:00:00Z"}]
+            return []
+        if table == "episode_participations":
+            wanted = params.get("episode_id", "")
+            if wanted.startswith("eq.") and wanted[3:] in self.participated:
+                return [{"id": "p1", "qualifying_contribution": "review"}]
             return []
         return []
 
@@ -76,9 +83,9 @@ class ReviewRoomNextTests(unittest.IsolatedAsyncioTestCase):
         episodes.get_episode_and_story = self.original_get
         episodes.reader_can_access = self.original_access
 
-    def fake(self, eps, mats, entitled=None, rpc_result=None):
+    def fake(self, eps, mats, entitled=None, rpc_result=None, participated=None):
         # Mirror Crossing Ubuntu: 25 chapters, so the Epilogue is chapter 26.
-        fake = FakeSupabase(eps, mats, entitled, rpc_result)
+        fake = FakeSupabase(eps, mats, entitled, rpc_result, participated)
         episodes.supabase = fake
 
         async def get_episode_and_story(eid):
@@ -103,15 +110,25 @@ class ReviewRoomNextTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_next_after_last_chapter_is_the_epilogue(self):
         eps, mats = self.cu_fixture()
+        # The Epilogue is a chapter now: locked until the reader has
+        # contributed on Chapter 25, unlocked after.
         self.fake(eps, mats, entitled={e["id"] for e in eps})
         payload = await episodes.get_review_room(eps[24]["id"], self.user)
         nxt = payload["next_episode"]
         self.assertEqual(nxt["kind"], "material")
         self.assertEqual(nxt["title"], "Epilogue")
         self.assertEqual(nxt["sequence_number"], 26)
-        self.assertTrue(nxt["unlocked"])
+        self.assertFalse(nxt["unlocked"])
+        self.assertIsNone(nxt["grant_reason"])
         self.assertEqual(nxt["publication_status"], "published")
         self.assertEqual(len(payload["available_episodes"]), 25)
+
+        self.fake(eps, mats, entitled={e["id"] for e in eps},
+                  participated={eps[24]["id"]})
+        payload = await episodes.get_review_room(eps[24]["id"], self.user)
+        nxt = payload["next_episode"]
+        self.assertTrue(nxt["unlocked"])
+        self.assertEqual(nxt["grant_reason"], "reader_contribution")
 
     async def test_next_mid_story_is_an_episode_with_entitlement(self):
         eps, mats = self.cu_fixture()

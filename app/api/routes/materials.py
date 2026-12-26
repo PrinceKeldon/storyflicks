@@ -4,9 +4,13 @@ from uuid import UUID
 import json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from app.api.deps import get_current_user, supabase
+from app.api.deps import get_current_user, get_optional_user, supabase
 from app.core.security import AuthenticatedUser
-from app.services.reading_sequence import get_reading_sequence, neighbours
+from app.services.reading_sequence import (
+    chapter_material_unlock_state,
+    get_reading_sequence,
+    neighbours,
+)
 
 router=APIRouter()
 SectionType=Literal["dedication","foreword","preface","author_note","prologue","epilogue","afterword","acknowledgements","about_author","further_reading","other"]
@@ -79,13 +83,42 @@ async def restore_material(story_id:UUID,material_id:UUID,user:AuthenticatedUser
  return {"id":str(material_id),"restored":True,"publication_status":"draft","is_visible":True}
 
 @router.get("/stories/{slug}/materials/{material_id}")
-async def read_material(slug:str,material_id:UUID):
- stories=await supabase.admin_get("stories",{"select":"id,slug,title,publication_status,completion_status,section_label,section_label_plural","slug":f"eq.{slug}","publication_status":"eq.published","limit":"1"})
+async def read_material(slug:str,material_id:UUID,user:AuthenticatedUser|None=Depends(get_optional_user)):
+ stories=await supabase.admin_get("stories",{"select":"id,slug,title,publication_status,completion_status,section_label,section_label_plural,first_episode_free","slug":f"eq.{slug}","publication_status":"eq.published","limit":"1"})
  if not stories: raise HTTPException(404,"Story not found.")
  rows=await supabase.admin_get("story_material_sections",{"select":"id,title,section_type,placement,content","id":f"eq.{material_id}","story_id":f"eq.{stories[0]['id']}","publication_status":"eq.published","is_visible":"eq.true","deleted_at":"is.null","limit":"1"})
  if not rows: raise HTTPException(404,"Story material not found.")
- # Materials are public, so navigation needs no access check: the reader
- # follows the same ordered sequence as the story page.
  sequence=await get_reading_sequence(supabase,stories[0]["id"])
+ # Most materials are public and need no access check. A back-matter item
+ # that carries a chapter number (the Epilogue, chapter N+1) follows the
+ # chapter rule exactly: one contribution (a reaction or a review) on the
+ # previous episode unlocks it — same 401/403 treatment as a locked
+ # chapter, naming the previous episode in the contribution detail.
+ if rows[0].get("section_type")=="epilogue":
+  if user is None:
+   raise HTTPException(status_code=401,detail="Sign in to read this section.")
+  state=await chapter_material_unlock_state(supabase,stories[0],user.id,rows[0],sequence)
+  if not state["qualified"]:
+   previous=state["previous_episode"]
+   if previous is not None:
+    raise HTTPException(
+     status_code=403,
+     detail={
+      "code":"contribution_required",
+      "message":"This episode is locked until you complete one contribution on the previous episode.",
+      "required_action":"reaction_or_review",
+      "previous_episode":{"id":previous["id"],"title":previous["title"],"sequence_number":previous["sequence_number"]},
+      "section_label":stories[0].get("section_label") or "Episode",
+      "section_label_plural":stories[0].get("section_label_plural") or "Episodes",
+      "locked_episode":{"id":rows[0]["id"],"title":rows[0]["title"],"sequence_number":state["episode_count"]+1},
+     },
+    )
+   raise HTTPException(
+    status_code=403,
+    detail={
+     "code":"episode_unavailable",
+     "message":"This episode is not currently available to your account. Check the episode guide for its release status.",
+    },
+   )
  previous_item,next_item=neighbours(sequence,"material",material_id)
  return {"story":stories[0],"material":rows[0],"next_item":next_item,"previous_item":previous_item}

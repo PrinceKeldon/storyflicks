@@ -379,13 +379,19 @@ async def save_reading_progress(
 
 
 async def augment_unlock_with_material_next(result, episode, story):
-    """Offer the next material as a contribution unlock's next item.
+    """Offer the next numbered material as a contribution unlock's next item.
 
     The contribution RPC only knows episodes: when it finds no next
     episode it returns next_episode null. If the reading sequence
-    continues with a material (e.g. the Epilogue as chapter 26), name
-    that as what to read next instead. Materials are public, so there
-    is no entitlement to grant — the RPC's job is already done.
+    continues with a back-matter item that carries a chapter number
+    (e.g. the Epilogue as chapter 26), the contribution just made is
+    exactly what unlocks it — one contribution on this episode — so name
+    it as the unlock, with the same fields a granted episode carries.
+    There is no entitlement row to grant (the RPC cannot record one for
+    a material); the unlock is real because the participation the RPC
+    just recorded is the source of truth the Epilogue's access check
+    reads. Unnumbered materials (author notes) are public and are not
+    chapter unlocks, so they are left alone.
     """
     if not isinstance(result, dict):
         return result
@@ -394,11 +400,17 @@ async def augment_unlock_with_material_next(result, episode, story):
         return result
     sequence = await get_reading_sequence(supabase, story["id"])
     _, next_item = neighbours(sequence, "episode", episode["id"])
-    if next_item is not None and next_item["kind"] == "material":
+    if (
+        next_item is not None
+        and next_item["kind"] == "material"
+        and next_item.get("sequence_number") is not None
+    ):
         unlock["next_episode"] = {
             **next_item,
             "publication_status": "published",
             "access_status": "unlocked",
+            "unlocked": True,
+            "grant_reason": "reader_contribution",
         }
     return result
 
@@ -746,8 +758,11 @@ async def get_review_room(
 
     # Next follows the same reading sequence as the reader: front matter,
     # chapters, back matter. A following episode keeps the entitlement
-    # check; a following material (e.g. the Epilogue as chapter 26) is
-    # public, so it needs no unlock.
+    # check. A following material that carries a chapter number (the
+    # Epilogue as chapter 26) follows the chapter rule: it is unlocked by
+    # one contribution on this episode, so its state is the participation
+    # the room already fetched — not unconditionally unlocked. Any other
+    # material stays public.
     sequence = await get_reading_sequence(supabase, story["id"])
     _, next_item = neighbours(sequence, "episode", episode_id)
 
@@ -768,6 +783,14 @@ async def get_review_room(
                 "publication_status": "published",
                 "unlocked": bool(next_entitlements),
                 "grant_reason": next_entitlements[0]["grant_reason"] if next_entitlements else None,
+            }
+        elif next_item.get("sequence_number") is not None:
+            epilogue_unlocked = bool(participation_rows)
+            next_episode = {
+                **next_item,
+                "publication_status": "published",
+                "unlocked": epilogue_unlocked,
+                "grant_reason": "reader_contribution" if epilogue_unlocked else None,
             }
         else:
             next_episode = {

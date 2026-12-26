@@ -1,9 +1,12 @@
 "use client";
 import { failureMessage } from "@/lib/api-client";
 import { readingNavDisplay, readingNavHref, type ReadingNavItem } from "@/lib/reading-nav";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import ReactionPanel from "../../react/[episodeId]/reaction-panel";
 
 type RunFormatting = { color?: string; highlight?: string; fontSizePt?: number; fontFamily?: string; smallCaps?: boolean; allCaps?: boolean };
 type ContentRun = { text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; superscript?: boolean; subscript?: boolean; formatting?: RunFormatting };
@@ -33,6 +36,18 @@ type Payload = {
   // Absent on an older API (no navigation); null when this is the last item.
   next_item?: ReadingNavItem | null;
   previous_item?: ReadingNavItem | null;
+};
+
+// Same shape the episode reader receives for a locked chapter: a numbered
+// back-matter item (the Epilogue) is locked exactly like a chapter.
+type AccessGate = {
+  code: string;
+  section_label?: string;
+  section_label_plural?: string;
+  message: string;
+  required_action?: string;
+  previous_episode?: { id: string; title: string; sequence_number: number };
+  locked_episode?: { id: string; title: string; sequence_number: number };
 };
 
 function blocksOf(value: unknown): Block[] {
@@ -96,23 +111,80 @@ function manuscriptBlockStyle(block: Block) {
 export default function MaterialReadingRoom({ slug, materialId }: { slug: string; materialId: string }) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<"loading" | "signed-out" | "ready" | "locked" | "error">("loading");
+  const [accessGate, setAccessGate] = useState<AccessGate | null>(null);
+  const [showContribution, setShowContribution] = useState(false);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const router = useRouter();
 
   useEffect(() => {
     const api = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
-    if (!api) { setError("Reading is not configured."); setLoading(false); return; }
-    fetch(api + "/stories/" + encodeURIComponent(slug) + "/materials/" + encodeURIComponent(materialId), { cache: "no-store" })
-      .then(async (response) => {
+    if (!api) { setError("Reading is not configured."); setStatus("error"); return; }
+    (async () => {
+      try {
+        // Most sections are public, but a numbered one (the Epilogue) is
+        // locked like a chapter — send the reader's token when signed in
+        // so the API can tell a locked chapter from a public section.
+        const supabase = getSupabaseBrowserClient();
+        const { data: { session } } = supabase ? await supabase.auth.getSession() : { data: { session: null } };
+        const headers: Record<string, string> = session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {};
+        const response = await fetch(api + "/stories/" + encodeURIComponent(slug) + "/materials/" + encodeURIComponent(materialId), { headers, cache: "no-store" });
         const body = await response.json().catch(() => ({}));
+        if (response.status === 401) { setStatus("signed-out"); return; }
+        if (response.status === 403 && body.detail && typeof body.detail === "object" && body.detail.code === "contribution_required") {
+          setAccessGate(body.detail as AccessGate);
+          setStatus("locked");
+          return;
+        }
         if (!response.ok) throw new Error(failureMessage(response, body.detail, "This section is unavailable."));
         setData(body as Payload);
-      })
-      .catch((caught) => setError(caught instanceof Error ? caught.message : "Could not open this section."))
-      .finally(() => setLoading(false));
+        setStatus("ready");
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "Could not open this section.");
+        setStatus("error");
+      }
+    })();
   }, [slug, materialId]);
 
-  if (loading) return <main className="reader-state"><span className="reader-state-mark">SF.</span><p>Preparing your reading room…</p></main>;
-  if (error || !data) return <main className="reader-state"><span className="reader-state-mark">SF.</span><p className="eyebrow">A SMALL INTERRUPTION</p><h1>This section isn’t available.</h1><p>{error}</p><Link className="text-button" href={"/stories/" + slug}>← Back to the story</Link></main>;
+  if (status === "loading") return <main className="reader-state"><span className="reader-state-mark">SF.</span><p>Preparing your reading room…</p></main>;
+  if (status === "signed-out") return <main className="reader-state"><span className="reader-state-mark">SF.</span><p className="eyebrow">YOUR STORY IS WAITING</p><h1>Sign in to enter the Reading Room.</h1><p>Your reading progress and section access are tied to your account.</p><Link className="primary-button" href={`/sign-in?next=/stories/${slug}/material/${materialId}`}>Sign in to continue <span>↗</span></Link></main>;
+  if (status === "locked" && accessGate?.previous_episode) return (
+    <main className="reader-state reader-locked-state">
+      <span className="reader-state-mark">SF.</span>
+      <p className="eyebrow">ONE MORE STEP</p>
+      <h1>One more step to unlock this {accessGate.section_label || "Episode"}.</h1>
+      <p>{accessGate.locked_episode ? <>You’re almost at {accessGate.section_label || "Episode"} {String(accessGate.locked_episode.sequence_number).padStart(2, "0")}: <strong>{accessGate.locked_episode.title}</strong>. </> : null}{accessGate.message} Your next step is to share your take on {accessGate.section_label || "Episode"} {String(accessGate.previous_episode.sequence_number).padStart(2, "0")}, <strong>{accessGate.previous_episode.title}</strong>. Either a quick reaction or a written review is enough.</p>
+      <button type="button" className="primary-button" onClick={() => setShowContribution(true)}>Share your take <span>→</span></button>
+      <Link className="text-button" href={`/stories/${slug}/read/${accessGate.previous_episode.id}`}>← Return to {accessGate.section_label || "Episode"} {String(accessGate.previous_episode.sequence_number).padStart(2, "0")}</Link>
+      {isTransitioning && (
+        <div className="reader-transition" role="status" aria-live="polite" aria-atomic="true">
+          <div className="reader-transition-content">
+            <span className="reader-transition-mark" aria-hidden="true">SF.</span>
+            <span className="reader-transition-spinner" aria-hidden="true" />
+            <p className="reader-transition-eyebrow">TURNING THE PAGE</p>
+            <h2>Your next chapter is on its way.</h2>
+            <p>Your reaction has been received. Please bear with us while the next page loads.</p>
+          </div>
+        </div>
+      )}
+      {showContribution && <div className="contribution-modal-backdrop" role="presentation">
+        <div className="contribution-modal-dialog" role="dialog" aria-modal="true" aria-label="Share your take">
+          <ReactionPanel
+            slug={slug}
+            episodeId={accessGate.previous_episode.id}
+            presentation="modal"
+            onClose={() => setShowContribution(false)}
+            onUnlocked={(next) => {
+              setShowContribution(false);
+              setIsTransitioning(true);
+              router.replace(readingNavHref(slug, next));
+            }}
+          />
+        </div>
+      </div>}
+    </main>
+  );
+  if (status === "error" || !data) return <main className="reader-state"><span className="reader-state-mark">SF.</span><p className="eyebrow">A SMALL INTERRUPTION</p><h1>This section isn’t available.</h1><p>{error}</p><Link className="text-button" href={"/stories/" + slug}>← Back to the story</Link></main>;
 
   const blocks = blocksOf(data.material.content);
   const sourceTitleIndex = blocks.findIndex((block) => block.sectionTitle === true);
