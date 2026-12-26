@@ -2,6 +2,7 @@
 
 import RemoteImage from "@/components/remote-image";
 import { readableRunColour, type ReaderThemeName } from "@/lib/run-colour";
+import { readingNavDisplay, readingNavHref, type ReadingNavItem } from "@/lib/reading-nav";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ReactionPanel from "../../react/[episodeId]/reaction-panel";
@@ -24,8 +25,8 @@ type EpisodePayload = {
   sample?: boolean;
   story: { id: string; slug: string; title: string; section_label?: string; section_label_plural?: string };
   episode: { id: string; sequence_number: number; title: string; synopsis?: string | null; content: unknown; assets?: { id: string; asset_type: string; public_url?: string | null; alt_text?: string | null; position: number }[] };
-  next_episode?: { id: string; title: string; sequence_number: number } | null;
-  previous_episode?: { id: string; title: string; sequence_number: number } | null;
+  next_episode?: ReadingNavItem | null;
+  previous_episode?: ReadingNavItem | null;
   reading_progress?: { progress_percent?: number; last_position?: { scrollY?: number; page?: number } | null } | null;
 };
 
@@ -510,10 +511,12 @@ export default function ReadingRoom({
           {payload.previous_episode && (
             <Link
               className="reader-bar-btn"
-              href={`/stories/${slug}/read/${payload.previous_episode.id}`}
-              aria-label={`Go to previous ${payload.story.section_label || "section"} ${payload.previous_episode.sequence_number}: ${payload.previous_episode.title}`}
+              href={readingNavHref(slug, payload.previous_episode)}
+              aria-label={`Go to previous: ${readingNavDisplay(payload.previous_episode, payload.story.section_label || "Episode")}`}
             >
-              ‹<span> {String(payload.previous_episode.sequence_number).padStart(2, "0")}</span>
+              {payload.previous_episode.kind === "material"
+                ? <>‹<span> {payload.previous_episode.title}</span></>
+                : <>‹<span> {String(payload.previous_episode.sequence_number).padStart(2, "0")}</span></>}
             </Link>
           )}
           <span className="reader-bar-progress" aria-label={`${progress} percent read`}>{progress}%</span>
@@ -583,10 +586,18 @@ export default function ReadingRoom({
               <Link className="primary-button" href={`/sign-in?next=/stories/${slug}/read/${payload.episode.id}`}>Sign in to keep reading <span>↗</span></Link>
             </div>
           ) : payload.next_episode && (
-            <button type="button" className="reading-next-episode" onClick={() => setShowContribution(true)}>
-              {payload.story.section_label || "Episode"} {payload.next_episode.sequence_number}. {payload.next_episode.title}
-              <span aria-hidden="true">→</span>
-            </button>
+            payload.next_episode.kind === "material" ? (
+              // A following section needs no unlock: link straight to it.
+              <Link className="reading-next-episode" href={readingNavHref(slug, payload.next_episode)}>
+                {readingNavDisplay(payload.next_episode, payload.story.section_label || "Episode")}
+                <span aria-hidden="true">→</span>
+              </Link>
+            ) : (
+              <button type="button" className="reading-next-episode" onClick={() => setShowContribution(true)}>
+                {readingNavDisplay(payload.next_episode, payload.story.section_label || "Episode")}
+                <span aria-hidden="true">→</span>
+              </button>
+            )
           )}
           {!payload.sample && !preview && <div className="reading-donation-area">
             <SupportStoryButton storyId={payload.story.id} slug={slug} compact />

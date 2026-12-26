@@ -14,9 +14,15 @@ def episode(seq, status="published", eid=None):
             "publication_status": status, "published_at": None}
 
 
+def material(mid, title, section_type, placement, position=1):
+    return {"id": mid, "title": title, "section_type": section_type, "placement": placement,
+            "position": position, "created_at": "2026-01-01T00:00:00Z"}
+
+
 class FakeSupabase:
-    def __init__(self, story, eps):
+    def __init__(self, story, eps, materials=None):
         self.story, self.eps = story, eps
+        self.materials = materials or []
         self.touched_user_tables = []
 
     async def admin_get(self, table, params=None):
@@ -31,6 +37,8 @@ class FakeSupabase:
         return []
 
     async def admin_get_all(self, table, params=None, page_size=500):
+        if table == "story_material_sections":
+            return [dict(m) for m in self.materials]
         return [{"id": e["id"], "title": e["title"], "sequence_number": e["sequence_number"],
                  "publication_status": e["publication_status"]} for e in self.eps]
 
@@ -42,12 +50,12 @@ class OpenSampleTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         episodes.supabase = self.original
 
-    async def read(self, seq, story=None, eps=None, status="published"):
+    async def read(self, seq, story=None, eps=None, status="published", materials=None):
         eps = eps or [episode(1), episode(2)]
         for e in eps:
             if e["sequence_number"] == seq:
                 e["publication_status"] = status
-        fake = FakeSupabase(story or dict(STORY), eps)
+        fake = FakeSupabase(story or dict(STORY), eps, materials)
         episodes.supabase = fake
         target = next(e for e in eps if e["sequence_number"] == seq)
         # read_episode expects a UUID, but only formats it into the query; the fake matches on the id string.
@@ -61,6 +69,22 @@ class OpenSampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(payload["previous_episode"])
         self.assertIsNone(payload["reading_progress"])
         self.assertEqual(fake.touched_user_tables, [])
+
+    async def test_sample_previous_is_foreword_when_present(self):
+        payload, _ = await self.read(
+            1, materials=[material("m1", "Foreword", "foreword", "front_matter")]
+        )
+        self.assertEqual(payload["previous_episode"]["kind"], "material")
+        self.assertEqual(payload["previous_episode"]["title"], "Foreword")
+        self.assertIsNone(payload["previous_episode"]["sequence_number"])
+        self.assertEqual(payload["next_episode"]["sequence_number"], 2)
+
+    async def test_sample_next_stays_on_episodes_before_back_matter(self):
+        payload, _ = await self.read(
+            1, materials=[material("m2", "Epilogue", "epilogue", "back_matter")]
+        )
+        self.assertEqual(payload["next_episode"]["sequence_number"], 2)
+        self.assertIsNone(payload["previous_episode"])
 
     async def test_anonymous_cannot_read_later_episodes(self):
         with self.assertRaises(HTTPException) as ctx:

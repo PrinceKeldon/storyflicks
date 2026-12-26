@@ -10,6 +10,11 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import get_current_user, get_optional_user, supabase
 from app.core.security import AuthenticatedUser
+from app.services.reading_sequence import (
+    get_reading_sequence,
+    neighbours,
+    to_nav_item,
+)
 from app.services.storage import public_storage_url
 
 router = APIRouter()
@@ -138,7 +143,7 @@ async def reader_can_access(user_id: str, episode: dict, story: dict) -> bool:
 
 
 async def build_sample_payload(episode: dict, story: dict) -> dict:
-    asset_rows, navigation_episodes = await asyncio.gather(
+    asset_rows, sequence = await asyncio.gather(
         supabase.admin_get(
             "episode_assets",
             {
@@ -147,21 +152,11 @@ async def build_sample_payload(episode: dict, story: dict) -> dict:
                 "order": "position.asc",
             },
         ),
-        supabase.admin_get_all(
-            "episodes",
-            {
-                "select": "id,title,sequence_number,publication_status",
-                "story_id": f"eq.{story['id']}",
-                "publication_status": "eq.published",
-                "deleted_at": "is.null",
-                "order": "sequence_number.asc",
-            },
-        ),
+        get_reading_sequence(supabase, story["id"]),
     )
-    next_item = next(
-        (item for item in navigation_episodes if item["sequence_number"] > episode["sequence_number"]),
-        None,
-    )
+    # The open sample is the first episode, so its only possible neighbour
+    # before it is front matter (public) — the full sequence covers it.
+    previous_episode, next_episode = neighbours(sequence, "episode", episode["id"])
     return {
         "sample": True,
         "story": {
@@ -182,14 +177,26 @@ async def build_sample_payload(episode: dict, story: dict) -> dict:
                 for asset in asset_rows
             ],
         },
-        "next_episode": (
-            {"id": next_item["id"], "title": next_item["title"], "sequence_number": next_item["sequence_number"]}
-            if next_item
-            else None
-        ),
-        "previous_episode": None,
+        "next_episode": next_episode,
+        "previous_episode": previous_episode,
         "reading_progress": None,
     }
+
+
+async def find_previous_item(sequence, position, user, story):
+    """Nearest earlier item the reader may open.
+
+    Any material is public, so it is always offered; an earlier episode is
+    offered only when the reader can access it (the existing rule, using
+    the canonical reader access check).
+    """
+    episode_count = sum(1 for item in sequence if item["kind"] == "episode")
+    for item in reversed(sequence[:position]):
+        if item["kind"] == "material":
+            return to_nav_item(item, episode_count)
+        if await reader_can_access(user.id, item, story):
+            return to_nav_item(item, episode_count)
+    return None
 
 
 @router.get("/episodes/{episode_id}")
@@ -276,7 +283,7 @@ async def read_episode(
 
     # Progress, artwork and navigation are independent after access is verified.
     # Run these reads concurrently without changing the payload or access rules.
-    progress_records, asset_rows, navigation_episodes = await asyncio.gather(
+    progress_records, asset_rows, sequence = await asyncio.gather(
         supabase.admin_get(
             "reading_progress",
             {
@@ -297,16 +304,7 @@ async def read_episode(
                 "order": "position.asc",
             },
         ),
-        supabase.admin_get_all(
-            "episodes",
-            {
-                "select": "id,title,sequence_number,publication_status",
-                "story_id": f"eq.{story['id']}",
-                "publication_status": "eq.published",
-                "deleted_at": "is.null",
-                "order": "sequence_number.asc",
-            },
-        ),
+        get_reading_sequence(supabase, story["id"]),
     )
 
     reading_progress = progress_records[0] if progress_records else None
@@ -317,33 +315,21 @@ async def read_episode(
         }
         for asset in asset_rows
     ]
-    next_candidates = [
-        item for item in navigation_episodes
-        if item["sequence_number"] > episode["sequence_number"]
-    ]
-    next_episode = None
-    if next_candidates:
-        next_item = next_candidates[0]
-        next_episode = {
-            "id": next_item["id"],
-            "title": next_item["title"],
-            "sequence_number": next_item["sequence_number"],
-        }
-
-    # Offer the nearest earlier episode using the canonical reader access check.
-    previous_candidates = [
-        item for item in navigation_episodes
-        if item["sequence_number"] < episode["sequence_number"]
-    ]
+    position = next(
+        (
+            index
+            for index, item in enumerate(sequence)
+            if item["kind"] == "episode" and str(item["id"]) == str(episode_id)
+        ),
+        None,
+    )
+    # The next item is offered regardless of access: opening it runs the
+    # contribution flow that unlocks it, exactly as before for episodes,
+    # while a following material needs no unlock at all.
+    _, next_episode = neighbours(sequence, "episode", episode_id)
     previous_episode = None
-    for candidate in reversed(previous_candidates):
-        if await reader_can_access(user.id, candidate, story):
-            previous_episode = {
-                "id": candidate["id"],
-                "title": candidate["title"],
-                "sequence_number": candidate["sequence_number"],
-            }
-            break
+    if position is not None:
+        previous_episode = await find_previous_item(sequence, position, user, story)
 
     return {
         "story": {

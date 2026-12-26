@@ -1,5 +1,6 @@
 "use client";
 import { failureMessage } from "@/lib/api-client";
+import { readingNavDisplay, readingNavHref, type ReadingNavItem } from "@/lib/reading-nav";
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
@@ -27,8 +28,11 @@ type Block = {
   runs?: ContentRun[];
 };
 type Payload = {
-  story: { title: string; slug: string };
+  story: { title: string; slug: string; completion_status?: string; section_label?: string; section_label_plural?: string };
   material: { title: string; section_type: string; placement: string; content: unknown };
+  // Absent on an older API (no navigation); null when this is the last item.
+  next_item?: ReadingNavItem | null;
+  previous_item?: ReadingNavItem | null;
 };
 
 function blocksOf(value: unknown): Block[] {
@@ -116,6 +120,9 @@ export default function MaterialReadingRoom({ slug, materialId }: { slug: string
   const sourceTitleRuns = sourceTitleBlock?.runs || [];
   const sourceTitleRunFormat = sourceTitleRuns[0]?.formatting;
   const leadingBlocks = sourceTitleIndex > 0 ? blocks.slice(0, sourceTitleIndex) : [];
+  const sectionLabel = data.story.section_label || "Chapter";
+  const sectionPlural = (data.story.section_label_plural || "Chapters").toLowerCase();
+  const isCompleted = data.story.completion_status === "completed";
 
   return (
     <main className="reading-room theme-paper">
@@ -151,6 +158,26 @@ export default function MaterialReadingRoom({ slug, materialId }: { slug: string
             return <p key={index} style={style}>{renderRuns(block)}</p>;
           })}
         </div>
+        {(data.next_item !== undefined || data.previous_item !== undefined) && (
+          <footer className="reading-end">
+            {data.previous_item && (
+              <Link className="text-button" href={readingNavHref(slug, data.previous_item)}>
+                ← {readingNavDisplay(data.previous_item, sectionLabel)}
+              </Link>
+            )}
+            {data.next_item ? (
+              <Link className="reading-next-episode" href={readingNavHref(slug, data.next_item)}>
+                {readingNavDisplay(data.next_item, sectionLabel)}
+                <span aria-hidden="true">→</span>
+              </Link>
+            ) : (
+              <div className="reading-sample-cta">
+                <p className="eyebrow">THE END</p>
+                <p>{isCompleted ? "This story is complete. Enjoy the full journey." : `More ${sectionPlural} are in the works. Follow the story as it unfolds.`}</p>
+              </div>
+            )}
+          </footer>
+        )}
         <div className="reading-rule"><span>✦</span></div>
         <Link className="text-button" href={"/stories/" + slug}>← Return to {data.story.title}</Link>
       </article>
